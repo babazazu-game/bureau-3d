@@ -1,15 +1,14 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>3D-проект</title>
 <style>
-:root{--sky1:#b9d3ea;--sky2:#eef2f0;--ground:#cfc6b4;--bg:#e9edf1;--panel:#ffffffee;--ink:#1c2630;--muted:#66717c;--acc:#2462b0;--line:#d3d9df;--hl:#ff9f1a;--chip:#fff;--sh:0 2px 10px #0002}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--sky1:#0f1822;--sky2:#2a3440;--ground:#3b3a36;--bg:#1a1f25;--panel:#232a32ee;--ink:#e6ebf0;--muted:#97a2ad;--acc:#5b9bf0;--line:#3a444f;--chip:#2b333c;--sh:0 2px 10px #0006}}
-:root[data-theme="dark"]{--sky1:#0f1822;--sky2:#2a3440;--ground:#3b3a36;--bg:#1a1f25;--panel:#232a32ee;--ink:#e6ebf0;--muted:#97a2ad;--acc:#5b9bf0;--line:#3a444f;--chip:#2b333c;--sh:0 2px 10px #0006}
+:root{--sky1:#b9d3ea;--sky2:#eef2f0;--ground:#a9b691;--bg:#e9edf1;--panel:#ffffffee;--ink:#1c2630;--muted:#66717c;--acc:#2462b0;--line:#d3d9df;--hl:#ff9f1a;--chip:#fff;--sh:0 2px 10px #0002}
+:root[data-theme="dark"]{--sky1:#0f1822;--sky2:#2a3440;--ground:#3e4a38;--bg:#1a1f25;--panel:#232a32ee;--ink:#e6ebf0;--muted:#97a2ad;--acc:#5b9bf0;--line:#3a444f;--chip:#2b333c;--sh:0 2px 10px #0006}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(180deg,var(--sky1) 0%,var(--sky2) 62%,var(--sky2) 100%);color:var(--ink);font:14px/1.35 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:linear-gradient(180deg,var(--sky1) 0%,var(--sky2) 62%,var(--sky2) 100%);color:var(--ink);font:14px/1.35 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .card{background:var(--panel);border-radius:12px;box-shadow:var(--sh);backdrop-filter:blur(6px)}
 #title{position:fixed;left:10px;top:10px;padding:8px 12px;max-width:min(420px,calc(100% - 20px));z-index:5}
@@ -22,11 +21,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(180deg
 #info .acts{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}
 #panel{position:fixed;left:0;right:0;bottom:0;z-index:7;border-radius:14px 14px 0 0;max-height:58vh;display:flex;flex-direction:column;overflow:hidden}
 #showAll{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:8;display:none;font-weight:600;padding:9px 16px;border-radius:20px;background:var(--hl);color:#1c1c1c;border:none;box-shadow:var(--sh)}
-#tabs{display:flex;gap:4px;padding:8px 10px 0;overflow-x:auto}
+#tabs{display:flex;gap:4px;padding:8px 10px 0;overflow-x:auto;flex:0 0 auto}
 #tabs button{border:none;background:none;color:var(--muted);font-weight:600;padding:8px 10px;border-radius:8px 8px 0 0}
 #tabs button.on{color:var(--acc);background:var(--chip);box-shadow:inset 0 -3px var(--acc)}
 #tabs .sp{flex:1}
-#pbody{overflow:auto;min-height:0;flex:1 1 auto;padding:8px 12px 12px;border-top:1px solid var(--line)}
+#pbody{overflow:auto;min-height:0;flex:1 1 auto;padding:0 12px 12px;border-top:1px solid var(--line);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#pbody>:first-child{margin-top:8px}
+#pbody th{position:sticky;top:0;z-index:1;background:var(--chip);box-shadow:0 1px 0 var(--line)}
 #panel.min #pbody{display:none}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .lbl{font-size:12px;color:var(--muted);min-width:70px}
@@ -56,11 +57,23 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 #ar .bar span{flex:1;font-size:13px;color:var(--muted)}
 #arbtn{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);font-size:16px;padding:12px 18px;background:var(--acc);color:#fff;border:none;border-radius:12px}
 .disc{margin-top:10px;padding:9px 11px;border-radius:10px;border:1px solid var(--acc);background:rgba(36,98,176,.08);font-size:12px;line-height:1.45}
-.disc b{display:block;color:var(--acc);margin-bottom:3px;font-size:12.5px}
+.disc summary{cursor:pointer;list-style:none}.disc summary::-webkit-details-marker{display:none}
+.disc summary b{color:var(--acc);font-size:12.5px}.disc summary span{color:var(--muted);text-decoration:underline;font-size:11.5px}
+.disc[open] summary{margin-bottom:4px}.disc[open] summary span{display:none}
 #pdfMsg{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;align-items:center;justify-content:center}
 #pdfMsg .card{padding:18px 22px;display:flex;gap:12px;align-items:center;font-size:15px}
 #pdfMsg i{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+#pdfDlg{position:fixed;inset:0;z-index:31;background:rgba(10,16,22,.45);display:none;align-items:center;justify-content:center;padding:12px}
+#pdfDlg form{width:min(560px,100%);max-height:calc(100vh - 24px);overflow:auto;padding:16px 18px;background:var(--bg);color:var(--ink);border-radius:14px;box-shadow:var(--sh)}
+#pdfDlg h3{margin:0 0 4px;font-size:17px}#pdfDlg .hint{font-size:12px;color:var(--muted);margin-bottom:10px}
+#pdfDlg .gr2{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}#pdfDlg .full{grid-column:1/-1}
+#pdfDlg label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+#pdfDlg input[type=text]{font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--chip);color:var(--ink)}
+#pdfDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:10px 0 0;padding:6px 10px 10px}#pdfDlg legend{font-size:12px;color:var(--muted);padding:0 4px}
+#pdfDlg .chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+#pdfDlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#pdfDlg .acts .go{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+@media (max-width:520px){#pdfDlg .gr2{grid-template-columns:1fr}}
 #xrUI{position:fixed;inset:0;display:none;z-index:40;touch-action:none}
 #xrMsg{position:absolute;left:10px;right:10px;top:10px;padding:10px 12px;font-size:14px}
 #xrBar{position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:0 10px}
@@ -134,6 +147,28 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
   <div id="pbody"></div>
 </div>
 <div id="hint" class="card"><b>Как пользоваться</b><br>Мышь: левая кнопка — двигать · зажатое колесо — вращать · колесо — зум<br>Телефон: палец — вращать · два пальца — двигать и зум<br>Нажмите на деталь — марка, размеры, масса<br>«Сборка» — пошагово, как монтировать<br>📏 — измерить, AR — поставить в натуре<br><br><b>Нажмите, чтобы начать</b></div>
+<div id="pdfDlg"><form>
+  <h3>Данные для PDF</h3><div class="hint">Попадут в основную надпись (штамп) и на титул. Пустые поля останутся пустыми — их заполнят от руки при согласовании.</div>
+  <div class="gr2">
+    <label class="full">Наименование объекта<input type="text" name="title"></label>
+    <label>Шифр (обозначение)<input type="text" name="code"></label>
+    <label>Стадия<input type="text" name="stage" placeholder="П — проект, Р — рабочая"></label>
+    <label class="full">Организация (графа штампа)<input type="text" name="org"></label>
+    <label>Заказчик<input type="text" name="customer"></label>
+    <label>Адрес объекта<input type="text" name="address"></label>
+  </div>
+  <fieldset><legend>Фамилии в штампе (подписи ставят от руки)</legend><div class="gr2">
+    <label>Разработал<input type="text" name="dev"></label><label>Проверил<input type="text" name="chk"></label>
+    <label>Н. контроль<input type="text" name="nk"></label><label>Утвердил<input type="text" name="appr"></label>
+    <label>Дата<input type="text" name="date" placeholder="ДД.ММ.ГГГГ"></label>
+  </div></fieldset>
+  <fieldset><legend>Что включить</legend><div class="gr2">
+    <label class="chk"><input type="checkbox" name="inCalc" checked> Предварительный расчёт</label>
+    <label class="chk"><input type="checkbox" name="inSteps" checked> Порядок сборки</label>
+    <label class="chk"><input type="checkbox" name="inEst" checked> Смета материалов (цены)</label>
+  </div></fieldset>
+  <div class="acts"><button type="button" class="no">Отмена</button><button type="submit" class="go">Сформировать PDF</button></div>
+</form></div>
 <div id="pdfMsg"><div class="card"><i></i><span>Готовлю PDF…</span></div></div>
 <div id="xrUI"><div id="xrMsg" class="card"></div><div id="xrBar"><button id="xrL">⟲ 15°</button><button id="xrFix">📌 Зафиксировать</button><button id="xrR">⟳ 15°</button><button id="xrExit">✕ Выход</button></div></div>
 <div id="ar"><div class="bar"><button id="arClose">← Назад</button><span id="arMsg">Готовлю модель…</span></div></div>
@@ -152,7 +187,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // оговорка об ответственности — во всех проектах (модель, смета, PDF)
 const DISC_T = 'Важно: окончательная проверка — за инженером';
 const DISC = 'Над проектом бюро работало внимательно: сечения подобраны расчётом по действующим нормам, нагрузки, материалы и их количество просчитаны, каждая деталь собрана и проверена в 3D. И всё же это предварительная проработка — для наглядности, закупки и обсуждения. Несущие конструкции, узлы и фундамент окончательно согласуйте с инженером-конструктором, имеющим допуск: рабочим проект становится только после его проверки и подписи. Без такой проверки бюро не несёт ответственности за строительство и эксплуатацию.';
-const discHtml = (cls = 'disc') => `<div class="${cls}"><b>${cls === 'disc' ? '⚖ ' : ''}${DISC_T}</b>${DISC}</div>`;
+const discHtml = (cls = 'disc') => cls === 'disc'
+  ? `<details class="disc"><summary><b>⚖ ${DISC_T}</b> <span>подробнее</span></summary>${DISC}</details>`
+  : `<div class="${cls}"><b>${DISC_T}</b>${DISC}</div>`;
 
 // ---------- данные ----------
 async function loadModel() {
@@ -170,8 +207,13 @@ $('#ts').textContent = M.meta.subtitle || '';
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // тени пересчитываются только при изменении модели, не при движении камеры
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
+let kickUntil = 0; const kick = () => { kickUntil = performance.now() + 700; }; // «перерисовывать ещё 0.7 с»
+const fps = { n: 0 };
+for (const ev of ['pointerdown', 'pointerup', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, kick, { passive: true });
+addEventListener('pointermove', e => { if (e.buttons) kick(); }, { passive: true });
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 2000);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8796a6, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-6, 12, 8); scene.add(sun);
@@ -187,23 +229,25 @@ const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; root.scale.setSc
 const gTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
   const g = x.createRadialGradient(128, 128, 20, 128, 128, 128); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c); })();
-const groundMat = new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 1, metalness: 0, alphaMap: gTex, transparent: true, opacity: 0.93, depthWrite: false });
+// лёгкая неяркая трава: мелкий шум оттенков зелени, повторяется по кругу
+const grassTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#b4bf9c'; x.fillRect(0, 0, 256, 256);
+  let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 9000; i++) { const l = 0.82 + rnd() * 0.3, g = rnd(); x.fillStyle = `rgba(${Math.round((g < .5 ? 120 : 150) * l)},${Math.round(160 * l)},${Math.round(95 * l)},${0.25 + rnd() * 0.35})`; x.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 1.5, 2 + rnd() * 3); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(26, 26); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; })();
+const groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: grassTex, roughness: 1, metalness: 0, alphaMap: gTex, transparent: true, opacity: 0.95, depthWrite: false });
 const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundMat); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; ground.renderOrder = -1; scene.add(ground);
 const shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.ShadowMaterial({ opacity: 0.22 })); shadowCatcher.rotation.x = -Math.PI / 2; shadowCatcher.position.y = 0.002; shadowCatcher.receiveShadow = true; scene.add(shadowCatcher);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
 
-function applyTheme() {
-  const g = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim();
-  if (g) groundMat.color.set(g);
+function applyTheme() { // днём трава как есть, ночью приглушаем
+  groundMat.color.set(document.documentElement.dataset.theme === 'dark' ? 0x5a6655 : 0xffffff); kick();
 }
-applyTheme();
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 $('#bTheme').onclick = () => {
   const r = document.documentElement, dark = getComputedStyle(r).getPropertyValue('--bg').trim() === '#1a1f25';
   r.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('theme', r.dataset.theme); } catch (e) {}
   applyTheme();
-};
-try { const t = localStorage.getItem('theme'); if (t) { document.documentElement.dataset.theme = t; applyTheme(); } } catch (e) {}
+}; // при загрузке всегда дневной вариант
 
 // ---------- материалы ----------
 const MAT = {}, MATV = {};
@@ -218,7 +262,7 @@ for (const [k, m] of Object.entries(M.materials)) {
 function variant(k, kind) {
   const key = k + '|' + kind; if (MATV[key]) return MATV[key];
   const m = MAT[k].clone();
-  if (kind === 'pick') { m.color.set(0xffd21a); m.emissive = new THREE.Color(0x553f00); m.opacity = 1; m.transparent = false; m.depthWrite = true; }
+  if (kind === 'pick') { m.color.set(0xffd21a); m.emissive = new THREE.Color(0x553f00); m.opacity = 1; m.transparent = false; m.depthWrite = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
   if (kind === 'step') { m.emissive = new THREE.Color(0xff7a00); m.emissiveIntensity = 0.55; }
   if (kind === 'ghost') { m.transparent = true; m.opacity = 0.08; m.depthWrite = false; }
   return MATV[key] = m;
@@ -311,6 +355,26 @@ for (const p of M.parts) {
   mesh.userData = { p, base, ex: v3(p.ex || [0, 0, 0]) };
   root.add(mesh); meshes.push(mesh);
 }
+// Пакеты для скорости: в обычном виде модель рисуется ~20 объединёнными сетками (слой × материал) вместо сотен деталей.
+// Отдельные детали остаются для клика, подсветки, разборки и сборки по шагам.
+const batches = [];
+{
+  const G = {};
+  for (const m of meshes) {
+    const p = m.userData.p, k = p.layer + '|' + p.mat + '|' + p.step; G[k] ||= { layer: p.layer, mat: p.mat, step: p.step, g: [], e: [] };
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+    G[k].g.push(g.applyMatrix4(m.userData.base));
+    if (m.children[0]) G[k].e.push(m.children[0].geometry.clone().applyMatrix4(m.userData.base));
+  }
+  for (const b of Object.values(G)) {
+    const mesh = new THREE.Mesh(mergeGeometries(b.g), MAT[b.mat]); mesh.castShadow = !(M.materials[b.mat]?.opacity < 1); mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false; root.add(mesh);
+    let edges = null; if (b.e.length) { edges = new THREE.LineSegments(mergeGeometries(b.e), edgeMat); edges.matrixAutoUpdate = false; root.add(edges); }
+    b.g.forEach(x => x.dispose()); b.e.forEach(x => x.dispose());
+    batches.push({ layer: b.layer, mat: b.mat, step: b.step, mesh, edges });
+  }
+}
 scene.updateMatrixWorld(true);
 const modelBox = new THREE.Box3(); meshes.forEach(m => modelBox.expandByObject(m));
 { const c = modelBox.getCenter(new THREE.Vector3()), r = modelBox.getSize(new THREE.Vector3()).length() / 2 + 2;
@@ -322,13 +386,13 @@ const countByMark = {}; M.parts.forEach(p => countByMark[p.mark] = (countByMark[
 // ---------- состояние видимости ----------
 const S = { ex: 0, layers: Object.fromEntries(M.layers.map(l => [l.id, l.on !== false])), step: null, onlyStep: false, iso: null, picked: null };
 function refresh() {
-  const maxStep = S.step;
+  const maxStep = S.step, fast = S.ex === 0 && !S.iso;
   for (const m of meshes) {
     const p = m.userData.p;
     let vis = S.layers[p.layer] !== false;
     if (maxStep != null) vis = vis && (S.onlyStep ? p.step === maxStep : p.step <= maxStep);
     if (S.iso) vis = vis && S.iso.has(p.id);
-    m.visible = vis;
+    m.userData.vis = vis; m.visible = vis && (!fast || m === S.picked);
     let mat = MAT[p.mat];
     if (S.picked && S.picked === m) mat = variant(p.mat, 'pick');
     else if (maxStep != null && p.step === maxStep && !S.onlyStep) mat = variant(p.mat, 'step');
@@ -337,6 +401,13 @@ function refresh() {
     m.matrix.copy(m.userData.base); m.matrix.elements[12] += e.x * t; m.matrix.elements[13] += e.y * t; m.matrix.elements[14] += e.z * t;
     m.matrixWorldNeedsUpdate = true;
   }
+  for (const b of batches) {
+    let v = fast && S.layers[b.layer] !== false;
+    if (maxStep != null) v = v && (S.onlyStep ? b.step === maxStep : b.step <= maxStep);
+    b.mesh.visible = v; if (b.edges) b.edges.visible = v;
+    b.mesh.material = maxStep != null && b.step === maxStep && !S.onlyStep ? variant(b.mat, 'step') : MAT[b.mat];
+  }
+  renderer.shadowMap.needsUpdate = true; kick();
   const filtered = !!S.iso || Object.values(S.layers).some(v => !v);
   $('#showAll').style.display = filtered ? 'block' : 'none';
 }
@@ -344,12 +415,13 @@ function refresh() {
 // ---------- камера ----------
 let anim = null;
 function flyTo(pos, tgt) { anim = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: tgt, s: performance.now() }; }
-function visBox() { scene.updateMatrixWorld(true); const b = new THREE.Box3(); meshes.forEach(m => m.visible && b.expandByObject(m)); return b.isEmpty() ? modelBox.clone() : b; }
+function visBox() { scene.updateMatrixWorld(true); const b = new THREE.Box3(); meshes.forEach(m => m.userData.vis && b.expandByObject(m)); return b.isEmpty() ? modelBox.clone() : b; }
 const s2t = (x, y, z) => new THREE.Vector3(x, z, -y); // модель (Z вверх) -> three
 function fit(dir, box) {
   box ||= visBox(); const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
   const t = Math.tan(camera.fov * Math.PI / 360), hf = Math.atan(t * camera.aspect);
-  const dist = r / Math.sin(Math.min(camera.fov * Math.PI / 360, hf)) * 0.9;
+  const cover = Math.min(0.45, panel.offsetHeight / Math.max(1, innerHeight)); // часть экрана под панелью
+  const dist = r / Math.sin(Math.min(camera.fov * Math.PI / 360, hf)) * 0.9 * Math.max(1, (1 + 0.9 * cover) / (1 - cover) * 0.72);
   flyTo(c.clone().add(dir.clone().normalize().multiplyScalar(dist)), c);
 }
 const VIEWS = { 'Общий': s2t(-0.6, -1, 0.7), 'Фасад': s2t(0, -1, 0.12), 'Сзади': s2t(0.1, 1, 0.25), 'Сбоку': s2t(1, -0.05, 0.15), 'Сверху': s2t(0, -0.02, 1), 'Снизу': s2t(-0.5, -0.8, -0.5) };
@@ -441,7 +513,7 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function hitAt(e) {
   const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects(meshes.filter(m => m.visible), false);
+  const hits = ray.intersectObjects(meshes.filter(m => m.userData.vis), false);
   return hits[0];
 }
 function pick(m) {
@@ -535,7 +607,7 @@ function arModel() {
   const g = new THREE.Group(); g.rotation.x = -Math.PI / 2; g.scale.setScalar(0.001);
   const inner = new THREE.Group(); g.add(inner); const b = new THREE.Box3();
   meshes.forEach(m => {
-    if (!m.visible) return;
+    if (!m.userData.vis) return;
     const geo = clipZ(m.geometry, m.userData.base); if (!geo.attributes.position.count) return;
     const k = new THREE.Mesh(geo, MAT[m.userData.p.mat]); k.castShadow = true; inner.add(k);
     geo.computeBoundingBox(); b.union(geo.boundingBox);
@@ -561,7 +633,7 @@ async function startXR(A) {
   sp.receiveShadow = true; sp.position.y = 0.003; holder.add(sp);
   const ret = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.17, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   ret.matrixAutoUpdate = false; ret.visible = false; xs.add(ret);
-  renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+  renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.shadowMap.autoUpdate = true;
   await renderer.xr.setSession(session);
   const hts = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
   let mode = 'move', rot = 0, found = false, t0 = null;
@@ -594,7 +666,7 @@ async function startXR(A) {
     holder.rotation.y = rot;
     renderer.render(xs, xcam);
   });
-  session.addEventListener('end', () => { renderer.setAnimationLoop(null); renderer.xr.enabled = false; hts.cancel?.(); ui.style.display = 'none'; resize(); });
+  session.addEventListener('end', () => { renderer.setAnimationLoop(null); renderer.xr.enabled = false; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; hts.cancel?.(); ui.style.display = 'none'; resize(); });
 }
 let mvLoaded = false;
 $('#bAR').onclick = async () => {
@@ -650,7 +722,7 @@ function mdBlocks(src) { // мини-markdown для Расчёт.md: загол
   }
   return out;
 }
-async function makePDF() {
+async function makePDF(F = {}) {
   const msg = $('#pdfMsg'), say = t => { msg.querySelector('span').textContent = t; return new Promise(r => setTimeout(r, 30)); };
   msg.style.display = 'flex'; const root = document.createElement('div'); root.id = 'pdfRoot';
   try {
@@ -672,16 +744,17 @@ async function makePDF() {
 
     await say('Раскладываю листы…');
     document.body.appendChild(root);
-    const code = (M.meta.code || 'ПРОЕКТ') + '-КМ', date = new Date().toLocaleDateString('ru-RU'), E = M.estimate;
+    const code = F.code ?? ((M.meta.code || 'ПРОЕКТ') + '-КМ'), date = F.date || '', E = F.inEst === false ? null : M.estimate;
+    const objTitle = F.title ?? M.meta.title, stage = F.stage ?? 'П';
     // PDF несут на согласование инженеру: графы подписей, имён, дат и организации в штампе — пустые, без упоминания бюро
     const pdfDisc = `<div class="dsc"><b>Требуется проверка инженером</b>Документ — предварительная проработка: сечения подобраны расчётом по действующим нормам, нагрузки, материалы и их количество просчитаны. Несущие конструкции, узлы и фундамент подлежат проверке инженером-конструктором, имеющим допуск. Рабочим документом проект становится только после его проверки, подписи и печати; до этого строительство по нему ведётся под ответственность заказчика.</div>`;
     const sheets = [];
     const stamp = title => {
       const c = (r, k, html, cls = '', rs = 1, cs = 1) => `<div class="${cls}" style="grid-area:${r}/${k}/span ${rs}/span ${cs}">${html}</div>`;
-      return `<div class="stp">${['Разраб.', 'Пров.', 'Н. контр.', 'Утв.'].map((k, i) => c(i + 1, 1, k, 'k') + c(i + 1, 2, '') + c(i + 1, 3, '') + c(i + 1, 4, '')).join('')}
-        ${c(1, 5, esc(code), 'cd')}${c(2, 5, esc(M.meta.title), 'ob')}${c(3, 5, esc(title), 'sh', 2)}
-        ${c(1, 6, 'Стадия', 'k')}${c(1, 7, 'Лист', 'k')}${c(1, 8, 'Листов', 'k')}${c(2, 6, 'П', 'v')}${c(2, 7, '', 'v sn')}${c(2, 8, '', 'v st')}
-        ${c(3, 6, '', 'org', 2, 3)}</div>`;
+      return `<div class="stp">${['Разраб.', 'Пров.', 'Н. контр.', 'Утв.'].map((k, i) => c(i + 1, 1, k, 'k') + c(i + 1, 2, esc([F.dev, F.chk, F.nk, F.appr][i] || '')) + c(i + 1, 3, '') + c(i + 1, 4, [F.dev, F.chk, F.nk, F.appr][i] ? esc(date) : '')).join('')}
+        ${c(1, 5, esc(code), 'cd')}${c(2, 5, esc(objTitle), 'ob')}${c(3, 5, esc(title), 'sh', 2)}
+        ${c(1, 6, 'Стадия', 'k')}${c(1, 7, 'Лист', 'k')}${c(1, 8, 'Листов', 'k')}${c(2, 6, esc(stage), 'v')}${c(2, 7, '', 'v sn')}${c(2, 8, '', 'v st')}
+        ${c(3, 6, esc(F.org || ''), 'org', 2, 3)}</div>`;
     };
     const page = (title, cont = false) => {
       const pg = document.createElement('div'); pg.className = 'pg';
@@ -708,9 +781,10 @@ async function makePDF() {
 
     // титульный лист (без основной надписи)
     const tp = document.createElement('div'); tp.className = 'pg';
-    tp.innerHTML = `<div class="fr tp"><div class="org">Предварительный проект · стадия П</div><h1>${esc(M.meta.title)}</h1><div class="sub">${esc(M.meta.subtitle || '')}</div>
-      <img src="${I.title}" width="1800" height="820">
-      <div class="tpf"><div><b style="font-size:15px">${esc(code)}</b> · Предварительный проект · стадия П<br>Конструкции металлические (КМ): виды, спецификация, порядок сборки, смета материалов</div><div>${date}</div></div>
+    const extra = [F.customer && 'Заказчик: ' + F.customer, F.address && 'Адрес: ' + F.address].filter(Boolean);
+    tp.innerHTML = `<div class="fr tp"><div class="org">${esc(F.org || 'Предварительный проект')}</div><h1>${esc(objTitle)}</h1><div class="sub">${esc(M.meta.subtitle || '')}</div>
+      <img src="${I.title}" width="1800" height="${extra.length ? 760 : 820}">
+      <div class="tpf"><div><b style="font-size:15px">${esc(code)}</b>${stage ? ' · стадия ' + esc(stage) : ''}<br>Конструкции металлические (КМ): виды, спецификация${F.inSteps === false ? '' : ', порядок сборки'}${E ? ', смета материалов' : ''}${extra.length ? '<br>' + extra.map(esc).join(' · ') : ''}</div><div>${esc(date)}</div></div>
       ${pdfDisc}</div>`;
     root.appendChild(tp);
 
@@ -747,7 +821,7 @@ async function makePDF() {
     view('Разнесённый вид', I.expl, `<h3>Слои и узлы</h3><p>Конструкция «раздвинута», чтобы было видно каждый слой стен и кровли — от каркаса до наружной отделки. Цвета слоёв:</p>${legend}<p>Порядок монтажа слоёв — листы «Порядок сборки».</p>`);
 
     // 3. Расчёт
-    if (M.report) flowBlocks('Предварительный расчёт', mdBlocks(M.report));
+    if (M.report && F.inCalc !== false) flowBlocks('Предварительный расчёт', mdBlocks(M.report));
 
     // 4. Спецификация
     const groups = {}; for (const r of M.bom) (groups[r.group] ||= []).push(r);
@@ -761,7 +835,7 @@ async function makePDF() {
     flowTable('Спецификация', '<tr><th>Марка</th><th>Наименование</th><th>Сечение / размер</th><th class="n">Кол.</th><th>Всего / раскрой</th><th class="n">Масса, кг</th></tr>', srows);
 
     // 5. Порядок сборки
-    flowBlocks('Порядок сборки', M.steps.map((st, i) => {
+    if (F.inSteps !== false) flowBlocks('Порядок сборки', M.steps.map((st, i) => {
       const mk = {}; M.parts.filter(p => p.step === st.n).forEach(p => { mk[p.mark] ||= { p, n: 0 }; mk[p.mark].n++; });
       return `<div class="sc"><img src="${stepImg[i]}" width="900" height="600"><div><b class="h">Шаг ${st.n}. ${esc(st.title)}</b><p>${esc(st.text || '')}</p>
         ${Object.keys(mk).length ? `<p>${Object.values(mk).map(o => `<b>${esc(o.p.mark)}</b> ${esc(o.p.name)} — ${o.n} шт`).join('; ')}</p>` : ''}
@@ -800,12 +874,30 @@ async function makePDF() {
   } catch (e) { console.error(e); alert('Не получилось сделать PDF: ' + e.message); }
   finally { root.remove(); msg.style.display = 'none'; }
 }
-$('#bPDF').onclick = makePDF;
+// окно с полями штампа перед PDF; введённое запоминается в этом браузере для этого проекта
+{
+  const dlg = $('#pdfDlg'), form = dlg.querySelector('form'), key = 'pdfFields:' + (M.meta.code || M.meta.title);
+  const defs = { title: M.meta.title, code: (M.meta.code || 'ПРОЕКТ') + '-КМ', stage: 'П', inCalc: true, inSteps: true, inEst: true };
+  $('#bPDF').onclick = () => {
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+    const v = { ...defs, ...saved };
+    for (const el of form.elements) if (el.name) el.type === 'checkbox' ? (el.checked = v[el.name] !== false) : (el.value = v[el.name] ?? '');
+    dlg.style.display = 'flex'; form.elements.title.focus();
+  };
+  dlg.querySelector('.no').onclick = () => dlg.style.display = 'none';
+  dlg.onclick = e => { if (e.target === dlg) dlg.style.display = 'none'; };
+  form.onsubmit = e => {
+    e.preventDefault(); const F = {};
+    for (const el of form.elements) if (el.name) F[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim();
+    try { localStorage.setItem(key, JSON.stringify(F)); } catch (er) {}
+    dlg.style.display = 'none'; makePDF(F);
+  };
+}
 
 // ---------- цикл ----------
 function resize() {
   const w = innerWidth, h = innerHeight; if (!w || !h) return; // скрытая вкладка/iframe нулевого размера
-  renderer.setSize(w, h, false); camera.aspect = w / h;
+  renderer.setSize(w, h, false); camera.aspect = w / h; kick();
   const ph = panel.offsetHeight; document.documentElement.style.setProperty('--ph', ph + 'px');
   camera.setViewOffset(w, h + ph * 0.9, 0, ph * 0.9, w, h); camera.updateProjectionMatrix();
 }
@@ -813,19 +905,21 @@ addEventListener('resize', resize);
 $('#hint').onclick = function () { this.remove(); };
 const tmp = new THREE.Vector3();
 function loop() { requestAnimationFrame(loop); frame(); }
-function frame() {
+function frame(force) {
   if (renderer.xr.isPresenting) return; // в AR рисует свой цикл
   const now = performance.now();
   if (!Number.isFinite(camera.position.x) || (anim && !Number.isFinite(anim.p1.x))) { anim = null; resize(); camera.position.set(-8, 7, 9); controls.target.copy(modelBox.getCenter(new THREE.Vector3())); fit(curView, modelBox); }
   if (anim) { let k = Math.min(1, (now - anim.s) / 650); k = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; camera.position.lerpVectors(anim.p0, anim.p1, k); controls.target.lerpVectors(anim.t0, anim.t1, k); if (k >= 1) anim = null; }
-  controls.update(); renderer.render(scene, camera);
+  const moved = controls.update();
+  if (!(force || moved || anim || now < kickUntil)) return; // кадр не изменился — не рисуем (экономит GPU)
+  renderer.render(scene, camera); fps.n++;
   for (const l of labels) { tmp.copy(l.p); root.localToWorld(tmp); tmp.project(camera); if (tmp.z > 1) { l.el.style.display = 'none'; continue; } l.el.style.display = 'block'; l.el.style.left = (tmp.x + 1) / 2 * innerWidth + 'px'; l.el.style.top = (1 - tmp.y) / 2 * innerHeight + 'px'; }
 }
 if (innerWidth < 700) { panel.classList.add('min'); $('#bMin').textContent = '▴'; }
 setTab('view'); resize();
 camera.position.set(-15, 10, 15); controls.target.copy(modelBox.getCenter(new THREE.Vector3())); fit(curView, modelBox);
 requestAnimationFrame(loop);
-window.__v = { M, meshes, S, refresh, camera, controls, frame, makePDF, arModel };
+window.__v = { M, meshes, S, refresh, camera, controls, frame, makePDF, arModel, renderer, fps, batches };
 </script>
 </body>
 </html>
