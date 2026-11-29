@@ -89,9 +89,13 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 .pg .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pg figure{margin:0}.pg figure img{width:100%;height:auto;display:block;border:1px solid #c9cfd6}
 .pg figcaption{font-size:11px;font-weight:700;padding:2px 0 4px}
-.pg .steps{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
-.pg .sc{border:1px solid #b9c0c8;border-radius:5px;padding:5px;font-size:9.5px;line-height:1.3;display:grid;grid-template-columns:215px 1fr;gap:8px;align-items:start}
-.pg .sc img{width:100%;height:auto;display:block;border-radius:3px}
+.pg .steps{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.pg .sc{border:1px solid #b9c0c8;border-radius:6px;padding:6px;font-size:11px;line-height:1.35}
+.pg .sc img{width:100%;height:auto;display:block;border-radius:4px;margin-bottom:5px}
+.pg .sc b.h{font-size:13px}
+.pg .vw{display:grid;grid-template-columns:1fr 290px;gap:14px;align-items:start}
+.pg .vw img{width:100%;height:auto;display:block;border:1px solid #c9cfd6}
+.pg .vd{font-size:11.5px;line-height:1.45}.pg .vd h3{margin-top:0}.pg .vd table{font-size:10.5px}
 .pg .sc b.h{font-size:11px;display:block;margin-bottom:2px}.pg .sc ul{padding-left:13px}
 .pg .lg i{display:inline-block;width:11px;height:11px;border:1px solid #0005;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .pg .lg span{display:inline-block;margin:2px 14px 2px 0}
@@ -659,12 +663,12 @@ async function makePDF() {
     const frameOnly = Object.fromEntries(M.layers.map(l => [l.id, re.test(l.name)]));
     const V = VIEWS, I = {
       title: shot(V['Общий'], { layers: allOn }, 1800, 820),
-      iso: shot(V['Общий'], { layers: allOn }, 1460, 780), front: shot(V['Фасад'], { layers: allOn }, 1460, 780),
-      side: shot(V['Сбоку'], { layers: allOn }, 1460, 780), back: shot(V['Сзади'], { layers: allOn }, 1460, 780),
-      frame: shot(V['Общий'], { layers: frameOnly }, 1460, 1000), expl: shot(V['Общий'], { layers: allOn, ex: 1 }, 1460, 1000),
+      iso: shot(V['Общий'], { layers: allOn }, 1400, 1200), front: shot(V['Фасад'], { layers: allOn }, 1400, 1200),
+      side: shot(V['Сбоку'], { layers: allOn }, 1400, 1200),
+      frame: shot(V['Общий'], { layers: frameOnly }, 1400, 1200), expl: shot(V['Общий'], { layers: allOn, ex: 1 }, 1400, 1200),
     };
     const stepImg = [];
-    for (const [i, st] of M.steps.entries()) { if (i % 3 === 0) await say(`Снимаю сборку: шаг ${i + 1} из ${M.steps.length}…`); stepImg.push(shot(V['Общий'], { layers: allOn, step: st.n }, 900, 600, modelBox)); }
+    for (const [i, st] of M.steps.entries()) { if (i % 3 === 0) await say(`Снимаю сборку: шаг ${i + 1} из ${M.steps.length}…`); stepImg.push(shot(V['Общий'], { layers: allOn, step: st.n }, 1200, 800, modelBox)); }
 
     await say('Раскладываю листы…');
     document.body.appendChild(root);
@@ -727,9 +731,20 @@ async function makePDF() {
       <h3>Общие указания</h3><ol>${gen.map(g => `<li>${esc(g)}</li>`).join('')}</ol>${pdfDisc}</div></div>`;
 
     // 2. Виды
-    page('Общий вид и фасады').innerHTML = `<div class="g2">${fig(I.iso, 'Общий вид', 1460, 780)}${fig(I.front, 'Фасад', 1460, 780)}${fig(I.side, 'Вид сбоку', 1460, 780)}${fig(I.back, 'Вид сзади', 1460, 780)}</div>`;
-    page('Каркас и состав конструкции').innerHTML = `<div class="g2">${fig(I.frame, 'Несущий каркас (обшивка скрыта)', 1460, 1000)}${fig(I.expl, 'Разнесённый вид: слои и узлы', 1460, 1000)}</div>
-      <h3>Слои конструкции</h3><div class="lg">${M.layers.map(l => `<span><i style="background:${M.materials[l.mat]?.color || '#999'}"></i>${esc(l.name)}</span>`).join('')}</div>`;
+    // виды: одна крупная картинка на лист + описание справа
+    const view = (title, src, desc) => { page(title).innerHTML = `<div class="vw"><img src="${src}" width="1400" height="1200"><div class="vd">${desc}</div></div>`; };
+    const dimTab = `<table><tr><td>Длина</td><td class="n"><b>${fmt(sz.x)} мм</b></td></tr><tr><td>Ширина</td><td class="n"><b>${fmt(sz.y)} мм</b></td></tr><tr><td>Высота над землёй</td><td class="n"><b>${fmt(mbLocal.max.z)} мм</b></td></tr><tr><td>Площадь застройки</td><td class="n"><b>${fmt1(area)} м²</b></td></tr></table>`;
+    const legend = `<div class="lg">${M.layers.map(l => `<span><i style="background:${M.materials[l.mat]?.color || '#999'}"></i>${esc(l.name)}</span>`).join('<br>')}</div>`;
+    const opens = M.bom.filter(r => (M.parts.find(p => p.mark === r.mark) || {}).layer === 'open');
+    const steelRows = M.bom.filter(r => r.sec);
+    view('Общий вид', I.iso, `<h3>${esc(M.meta.title)}</h3><p>${esc(M.meta.subtitle || '')}</p><h3>Габариты</h3>${dimTab}<h3>Из чего состоит</h3>${legend}`);
+    view('Фасад', I.front, `<h3>Главный фасад</h3><p>Вид спереди. Видны отделка фасада, проёмы и опирание на фундамент.</p>${dimTab}
+      ${opens.length ? `<h3>Проёмы</h3><ul>${opens.map(r => `<li><b>${esc(r.mark)}</b> ${esc(r.name)} — ${esc(r.spec)}, ${fmt1(r.qty)} ${esc(r.unit)}</li>`).join('')}</ul>` : ''}`);
+    view('Вид сбоку', I.side, `<h3>Боковой фасад</h3><p>Вид сбоку: высоты, уклон кровли, вынос свесов, отметка низа каркаса над землёй.</p>${dimTab}`);
+    view('Несущий каркас', I.frame, `<h3>Каркас (обшивка скрыта)</h3><p>Несущие элементы. Сечения подобраны расчётом (лист «Предварительный расчёт»).</p>
+      <table><tr><th>Марка</th><th>Сечение</th><th class="n">Шт</th></tr>${steelRows.slice(0, 22).map(r => `<tr><td><b>${esc(r.mark)}</b></td><td>${esc(r.sec)}</td><td class="n">${fmt1(r.qty)}</td></tr>`).join('')}</table>
+      <p><b>Масса металлоконструкций: ${fmt(steel)} кг</b></p>`);
+    view('Разнесённый вид', I.expl, `<h3>Слои и узлы</h3><p>Конструкция «раздвинута», чтобы было видно каждый слой стен и кровли — от каркаса до наружной отделки. Цвета слоёв:</p>${legend}<p>Порядок монтажа слоёв — листы «Порядок сборки».</p>`);
 
     // 3. Расчёт
     if (M.report) flowBlocks('Предварительный расчёт', mdBlocks(M.report));
