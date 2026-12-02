@@ -644,6 +644,59 @@ function clipZ(geo, mtx) {
   r.setAttribute('position', new THREE.Float32BufferAttribute(op, 3)); r.setAttribute('normal', new THREE.Float32BufferAttribute(on, 3));
   return r;
 }
+// ---------- AR: устройство, текстуры, материалы ----------
+// iPhone/iPad: AR — только Apple Quick Look (во всех браузерах iOS), поэтому для него собираем свой USDZ;
+// Android Chrome — свой WebXR (свет с камеры, этапы), остальное — GLB для Scene Viewer.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const TEX = {};
+function tex(kind) { // процедурная текстура 256×256 на 1 м, светлая — умножается на цвет материала
+  if (TEX[kind]) return TEX[kind];
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d'), img = x.createImageData(N, N), D = img.data;
+  let seed = { concrete: 7, stone: 11, wood: 5, brushed: 3 }[kind] || 1;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const grid = (g) => { const a = Array.from({ length: g * g }, rnd); return (u, v) => { // гладкий шум с повтором
+    const X = u * g, Y = v * g, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const at = (p, q) => a[((q % g + g) % g) * g + ((p % g + g) % g)];
+    return (at(i, j) * (1 - sx) + at(i + 1, j) * sx) * (1 - sy) + (at(i, j + 1) * (1 - sx) + at(i + 1, j + 1) * sx) * sy; }; };
+  const n1 = grid(4), n2 = grid(16), n3 = grid(64), rows = Array.from({ length: N }, rnd);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = i / N, v = j / N; let L;
+    if (kind === 'concrete') { L = 222 + (n1(u, v) - 0.5) * 26 + (n2(u, v) - 0.5) * 18 + (n3(u, v) - 0.5) * 14; if (rnd() < 0.012) L -= 45; }
+    else if (kind === 'stone') { L = 236 + (n2(u, v) - 0.5) * 14 + (n3(u, v) - 0.5) * 16; const r = rnd(); if (r < 0.02) L -= 30; else if (r > 0.985) L += 14; }
+    else if (kind === 'wood') { const w = v * 22 + n1(u, v) * 3 + n2(u, v) * 0.6; L = 205 + Math.sin(w * Math.PI * 2) * 22 + (n3(u * 0.2, v) - 0.5) * 22; }
+    else { L = 238 + (rows[j] - 0.5) * 22 + (n3(u, v * 0.05) - 0.5) * 8; } // brushed: продольные риски
+    L = Math.max(0, Math.min(255, L)); const o = (j * N + i) * 4; D[o] = D[o + 1] = D[o + 2] = L; D[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return TEX[kind] = t;
+}
+const AR_TEX = [[/Бетон|Стяжка|Подливка|Обетон|отмостк|асфальт|бордюр|клей/i, 'concrete'], [/Керамогранит|плитка/i, 'stone'],
+  [/Термодерево|ЛДСП/i, 'wood'], [/кассета|оцинк|Нержав|Отлив|Водосток/i, 'brushed']];
+// развёртка «по кубу»: координаты в мм → UV в метрах по двум осям плоскости грани
+function boxUV(g) {
+  const P = g.attributes.position.array, uv = new Float32Array(P.length / 3 * 2);
+  for (let t = 0; t < P.length; t += 9) {
+    const ax = P[t + 3] - P[t], ay = P[t + 4] - P[t + 1], az = P[t + 5] - P[t + 2], bx = P[t + 6] - P[t], by = P[t + 7] - P[t + 1], bz = P[t + 8] - P[t + 2];
+    const nx = Math.abs(ay * bz - az * by), ny = Math.abs(az * bx - ax * bz), nz = Math.abs(ax * by - ay * bx);
+    for (let k = 0; k < 3; k++) {
+      const X = P[t + k * 3] / 1000, Y = P[t + k * 3 + 1] / 1000, Z = P[t + k * 3 + 2] / 1000, o = (t / 3 + k) * 2;
+      if (nz >= nx && nz >= ny) { uv[o] = X; uv[o + 1] = Y; } else if (nx >= ny) { uv[o] = Y; uv[o + 1] = Z; } else { uv[o] = X; uv[o + 1] = Z; }
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+// Quick Look не знает двусторонних материалов — добавляем обратные грани
+function backFaces(g) {
+  const r = g.clone();
+  for (const name of ['position', 'normal', 'uv']) {
+    const A = r.attributes[name]; if (!A) continue; const a = A.array, s = A.itemSize;
+    for (let t = 0; t < a.length; t += 3 * s) for (let q = 0; q < s; q++) { const tmp = a[t + s + q]; a[t + s + q] = a[t + 2 * s + q]; a[t + 2 * s + q] = tmp; }
+    if (name === 'normal') for (let q = 0; q < a.length; q++) a[q] = -a[q];
+  }
+  return r;
+}
 const ARM = {}, ARMV = {};
 const AR_LOOK = [ // [регулярка по имени материала, правки]
   [/Стекл|Триплекс/i, { roughness: 0.04, metalness: 0, opacity: 0.32, envMapIntensity: 1.6 }],
@@ -661,6 +714,8 @@ function arMat(k) {
   if (ARM[k]) return ARM[k];
   const m = MAT[k].clone(), hit = AR_LOOK.find(([re]) => re.test(m.name));
   if (hit) Object.assign(m, hit[1]);
+  const tx = AR_TEX.find(([re]) => re.test(m.name)); if (tx) m.map = tex(tx[1]);
+  if (IOS) m.side = THREE.FrontSide; // для USDZ; обратные грани добавлены геометрией
   return ARM[k] = m;
 }
 function arStepMat(k) { return ARMV[k] ||= Object.assign(arMat(k).clone(), { emissive: new THREE.Color(0xff7a00), emissiveIntensity: 0.55 }); }
@@ -671,10 +726,12 @@ function arModel(stepN = null) { // stepN — только детали до э�
   meshes.forEach(m => {
     if (!m.userData.vis || noAR.has(m.userData.p.layer)) return;
     const geo = clipZ(m.geometry, m.userData.base); if (!geo.attributes.position.count) return;
+    boxUV(geo);
     geo.computeBoundingBox(); b.union(geo.boundingBox); // центр — по всей модели, чтобы этапы вставали в одно место
     const st = m.userData.p.step; if (stepN != null && st > stepN) return;
     const k = new THREE.Mesh(geo, stepN != null && st === stepN ? arStepMat(m.userData.p.mat) : arMat(m.userData.p.mat));
     k.castShadow = true; k.userData = { step: st, mat: m.userData.p.mat }; inner.add(k);
+    if (IOS) inner.add(new THREE.Mesh(backFaces(geo), k.material));
   });
   if (!b.isEmpty()) inner.position.set(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, 0);
   return { g, size: b.isEmpty() ? new THREE.Vector3(1, 1, 1) : b.getSize(new THREE.Vector3()) };
@@ -795,18 +852,32 @@ $('#bAR').onclick = async () => {
   if (!mvLoaded) { await import('https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js'); mvLoaded = true; }
   const glbUrl = async n => { const ex = new THREE.Scene(); ex.add(arModel(n).g);
     return URL.createObjectURL(new Blob([await new GLTFExporter().parseAsync(ex, { binary: true })], { type: 'model/gltf-binary' })); };
+  const usdzUrl = async n => { const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');
+    const { mergeVertices, mergeGeometries } = await import('three/addons/utils/BufferGeometryUtils.js');
+    const g = arModel(n).g; g.updateMatrixWorld(true);
+    // один меш на материал (вместо тысяч деталей) с общими вершинами — Quick Look открывает быстрее, файл в разы легче
+    const byMat = new Map(); g.traverse(o => { if (!o.isMesh) return;
+      const q = o.geometry.clone().applyMatrix4(o.matrixWorld); (byMat.get(o.material) || byMat.set(o.material, []).get(o.material)).push(q); });
+    const ex = new THREE.Scene();
+    for (const [mat, list] of byMat) ex.add(new THREE.Mesh(mergeVertices(mergeGeometries(list), 0.0005), mat));
+    // экспортёр пишет 7 значащих цифр («12345.00», «0.0000000»); для AR хватает 0,1 мм и 0,001 нормали
+    const tp = Number.prototype.toPrecision; Number.prototype.toPrecision = function () { return String(Math.round(this * 1000) / 1000); };
+    try { return URL.createObjectURL(new Blob([await new USDZExporter().parse(ex)], { type: 'model/vnd.usdz+zip' })); }
+    finally { Number.prototype.toPrecision = tp; } };
   const sel = $('#arStep');
   sel.innerHTML = '<option value="">🏠 Готовая модель</option>' + M.steps.map(st => `<option value="${st.n}">🏗 Шаг ${st.n}. ${esc(st.title)}</option>`).join('');
-  const url = await glbUrl(null);
+  const url = await glbUrl(null), iosUrl = IOS ? await usdzUrl(null) : null;
   $('#ar').querySelector('model-viewer')?.remove();
   const mv = document.createElement('model-viewer');
   Object.entries({ src: url, ar: '', 'ar-modes': 'webxr scene-viewer quick-look', 'ar-scale': 'auto', 'camera-controls': '', 'shadow-intensity': '1', alt: M.meta.title }).forEach(([k, v]) => mv.setAttribute(k, v));
+  if (iosUrl) mv.setAttribute('ios-src', iosUrl);
   mv.innerHTML = '<button slot="ar-button" id="arbtn">📱 Поставить на площадке (1:1)</button>';
   $('#ar').appendChild(mv);
-  sel.onchange = async () => { const old = mv.src; $('#arMsg').textContent = 'Готовлю этап…'; mv.src = await glbUrl(sel.value ? +sel.value : null); URL.revokeObjectURL(old);
+  sel.onchange = async () => { const old = mv.src; $('#arMsg').textContent = 'Готовлю этап…'; const n = sel.value ? +sel.value : null; mv.src = await glbUrl(n); URL.revokeObjectURL(old);
+    if (IOS) { const o = mv.getAttribute('ios-src'); mv.setAttribute('ios-src', await usdzUrl(n)); URL.revokeObjectURL(o); }
     $('#arMsg').textContent = sel.value ? 'Этап собран: детали шага подсвечены оранжевым. Нажмите «Поставить на площадке».' : 'Готовая модель. Нажмите «Поставить на площадке».'; };
   mv.addEventListener('ar-status', e => { if (e.detail.status === 'failed') $('#arMsg').textContent = 'AR не запустился на этом устройстве.'; });
-  setTimeout(() => $('#arMsg').textContent = mv.canActivateAR ? 'Наведите камеру на землю — модель встанет в натуральную величину (подземная часть скрыта). Двигать — пальцем, повернуть и уменьшить/увеличить — двумя пальцами.' : 'AR работает на телефоне: Android (Chrome) или iPhone (Safari). На компьютере модель можно только вращать.', 600);
+  setTimeout(() => $('#arMsg').textContent = mv.canActivateAR ? (IOS ? 'iPhone: модель собрана для Apple AR — материалы и текстуры под Quick Look. ' : '') + 'Наведите камеру на землю — модель встанет в натуральную величину (подземная часть скрыта). Двигать — пальцем, повернуть и уменьшить/увеличить — двумя пальцами.' : 'AR работает на телефоне: Android (Chrome) или iPhone (Safari). На компьютере модель можно только вращать.', 600);
 };
 $('#arClose').onclick = () => $('#ar').style.display = 'none';
 
