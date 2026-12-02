@@ -150,6 +150,16 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 }
 @media (max-height:500px){#tools{gap:4px}#tools button{width:40px;height:40px;font-size:16px}}
 @media (prefers-reduced-motion:reduce){#panel.anim{transition:none}}
+/* таблицы: источник цены свёрнут в строку, на узком экране — фиксированные колонки без прокрутки вбок */
+.est .src{font-size:11.5px;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+.est tr.er{cursor:pointer}.est tr.open .src{-webkit-line-clamp:unset;display:block}
+.sub{font-size:11.5px;color:var(--muted);margin-top:2px;font-weight:400}
+table.mob{table-layout:fixed;width:100%}
+table.mob td,table.mob th{padding:7px 6px;overflow-wrap:anywhere}
+table.mob th{font-size:11.5px}
+table.mob col.cm{width:74px}table.mob col.cq{width:76px}table.mob col.cs{width:104px}
+table.mob td.mk{font-size:12px;font-weight:600;color:var(--muted);overflow-wrap:anywhere}
+table.mob td.n{white-space:normal}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -260,7 +270,8 @@ const gTex = (() => { const c = document.createElement('canvas'); c.width = c.he
   const g = x.createRadialGradient(128, 128, 20, 128, 128, 128); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c); })();
 // спокойная земля без рисунка: на телефоне мелкая текстура рябит (решение владельца 02.12.2026)
-const groundMat = new THREE.MeshStandardMaterial({ color: 0xdcdad3, roughness: 1, metalness: 0, alphaMap: gTex, transparent: true, opacity: 0.95, depthWrite: false });
+// матовый Ламберт без отражений окружения: на iPhone PMREM даёт на шероховатой земле белые «искры»
+const groundMat = new THREE.MeshLambertMaterial({ color: 0xdcdad3, alphaMap: gTex, transparent: true, opacity: 0.95, depthWrite: false });
 const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundMat); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; ground.renderOrder = -1; scene.add(ground);
 const shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.ShadowMaterial({ opacity: 0.22 })); shadowCatcher.rotation.x = -Math.PI / 2; shadowCatcher.position.y = 0.002; shadowCatcher.receiveShadow = true; scene.add(shadowCatcher);
 // отметка планировки (мм от ±0.000): трава не должна закрывать отмостку и благоустройство проекта
@@ -480,6 +491,8 @@ document.querySelectorAll('#tabs button[data-t]').forEach(b => b.onclick = () =>
   (b.dataset.t === tab && !panel.classList.contains('min')) ? (PHONE.matches ? setSnap('c') : $('#bMin').click()) : setTab(b.dataset.t); });
 // ---------- телефон: шторка как в Картах — свёрнута / пол-экрана / почти весь экран ----------
 const PHONE = matchMedia('(max-width:700px),(max-height:500px)');
+const NARROW = matchMedia('(max-width:560px)'); // портрет телефона: таблицы перестраиваются в 2–3 колонки
+NARROW.addEventListener('change', () => { if (tab === 'bom' || tab === 'est') setTab(tab); });
 const safeB = (() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;padding-bottom:env(safe-area-inset-bottom);visibility:hidden'; document.body.appendChild(d); return () => parseFloat(getComputedStyle(d).paddingBottom) || 0; })();
 const collH = () => $('#grip').offsetHeight + $('#tabs').offsetHeight + safeB();
 const snapH = k => k === 'c' ? collH() : k === 'half' ? Math.round(innerHeight * (innerHeight < 500 ? 0.55 : 0.5)) : innerHeight - (innerHeight < 500 ? 8 : 56);
@@ -563,14 +576,19 @@ function tabBuild() {
 function tabBom() {
   const groups = {};
   for (const r of M.bom) (groups[r.group] ||= []).push(r);
-  let html = `<table><tr><th>Марка</th><th>Наименование</th><th>Сечение / размер</th><th class="n">Кол.</th><th class="n">Всего</th><th class="n">Масса, кг</th></tr>`;
+  const nw = NARROW.matches; // телефон в портрете: марка | наименование (сечение под ним) | кол. — без прокрутки вбок
+  let html = nw ? `<table class="mob bom"><colgroup><col class="cm"><col><col class="cq"></colgroup><tr><th>Марка</th><th>Наименование · сечение</th><th class="n">Кол.</th></tr>`
+    : `<table><tr><th>Марка</th><th>Наименование</th><th>Сечение / размер</th><th class="n">Кол.</th><th class="n">Всего</th><th class="n">Масса, кг</th></tr>`;
   let mt = 0;
   for (const [g, rows] of Object.entries(groups)) {
     const gm = rows.reduce((s, r) => s + (r.mass || 0), 0); mt += gm;
-    html += `<tr class="g"><td colspan="5">${esc(g)}</td><td class="n">${gm ? fmt1(gm) : ''}</td></tr>`;
-    rows.forEach(r => html += `<tr class="click" data-m="${esc(r.mark)}"><td>${esc(r.mark)}</td><td>${esc(r.name)}</td><td>${esc(r.spec)}</td><td class="n">${fmt1(r.qty, 2)} ${esc(r.unit)}</td><td class="n">${r.total ? esc(r.total) : ''}</td><td class="n">${r.mass ? fmt1(r.mass) : ''}</td></tr>`);
+    html += nw ? `<tr class="g"><td colspan="2">${esc(g)}</td><td class="n">${gm ? fmt1(gm) + ' кг' : ''}</td></tr>`
+      : `<tr class="g"><td colspan="5">${esc(g)}</td><td class="n">${gm ? fmt1(gm) : ''}</td></tr>`;
+    rows.forEach(r => html += nw
+      ? `<tr class="click" data-m="${esc(r.mark)}"><td class="mk">${esc(r.mark)}</td><td>${esc(r.name)}${r.spec ? `<div class="sub">${esc(r.spec)}${r.mass ? ' · ' + fmt1(r.mass) + ' кг' : ''}</div>` : ''}</td><td class="n">${fmt1(r.qty, 2)} ${esc(r.unit)}${r.total ? `<div class="sub">${esc(r.total)}</div>` : ''}</td></tr>`
+      : `<tr class="click" data-m="${esc(r.mark)}"><td>${esc(r.mark)}</td><td>${esc(r.name)}</td><td>${esc(r.spec)}</td><td class="n">${fmt1(r.qty, 2)} ${esc(r.unit)}</td><td class="n">${r.total ? esc(r.total) : ''}</td><td class="n">${r.mass ? fmt1(r.mass) : ''}</td></tr>`);
   }
-  html += `<tr class="tot"><td colspan="5">Итого металл и материалы с массой</td><td class="n">${fmt1(mt)}</td></tr></table><div class="note">Нажмите на строку — в 3D останутся только эти детали. Вернуть всё — кнопка «Показать всё» сверху.</div>`;
+  html += `<tr class="tot"><td colspan="${nw ? 2 : 5}">Итого металл и материалы с массой</td><td class="n">${fmt1(mt)}${nw ? ' кг' : ''}</td></tr></table><div class="note">Нажмите на строку — в 3D останутся только эти детали. Вернуть всё — кнопка 👁 справа.</div>`;
   pbody.innerHTML = html;
   pbody.querySelectorAll('tr[data-m]').forEach(tr => tr.onclick = () => { pbody.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); isoMark(tr.dataset.m); });
 }
@@ -580,14 +598,20 @@ function tabEst() {
     ${E.per_m2 ? `<div class="lbl">≈ ${fmt(E.per_m2)} ${esc(E.cur)} за м² застройки</div>` : ''}</div>
     <div class="warn">Цены ориентировочные: взяты из прайсов поставщиков и открытых цен на сайтах (источник у каждой позиции). Перед закупкой сверить с поставщиком. Работы, техника и доставка не входят.</div>`;
   if (E.warn) html += `<div class="warn">${esc(E.warn)}</div>`;
-  html += `<table><tr><th>Позиция</th><th class="n">Кол.</th><th class="n">Цена</th><th class="n">Сумма, ${esc(E.cur)}</th></tr>`;
+  // источник цены — одной строкой с «…», нажатие на строку раскрывает (полный текст — в PDF)
+  const nw = NARROW.matches, cs = nw ? 1 : 3, price = r => r.price != null ? fmt(r.price) : '<span style="color:var(--hl)">не задана</span>';
+  html += nw ? `<table class="mob est"><colgroup><col><col class="cs"></colgroup><tr><th>Позиция · кол. × цена</th><th class="n">Сумма, ${esc(E.cur)}</th></tr>`
+    : `<table class="est"><tr><th>Позиция</th><th class="n">Кол.</th><th class="n">Цена</th><th class="n">Сумма, ${esc(E.cur)}</th></tr>`;
   for (const sec of E.sections) {
-    html += `<tr class="g"><td colspan="3">${esc(sec.name)}</td><td class="n">${sec.sum ? fmt(sec.sum) : '—'}</td></tr>`;
-    sec.rows.forEach(r => html += `<tr><td>${esc(r.name)}${r.src ? `<div class="note" style="margin:0">${esc(r.src)}</div>` : ''}</td><td class="n">${fmt1(r.qty, 2)} ${esc(r.unit)}</td><td class="n">${r.price != null ? fmt(r.price) : '<span style="color:var(--hl)">не задана</span>'}</td><td class="n">${r.sum != null ? fmt(r.sum) : '—'}</td></tr>`);
+    html += `<tr class="g"><td colspan="${cs}">${esc(sec.name)}</td><td class="n">${sec.sum ? fmt(sec.sum) : '—'}</td></tr>`;
+    sec.rows.forEach(r => { const src = r.src ? `<div class="src">${esc(r.src)}</div>` : '';
+      html += nw ? `<tr class="er"><td>${esc(r.name)}<div class="sub">${fmt1(r.qty, 2)} ${esc(r.unit)} × ${price(r)}</div>${src}</td><td class="n">${r.sum != null ? fmt(r.sum) : '—'}</td></tr>`
+        : `<tr class="er"><td>${esc(r.name)}${src}</td><td class="n">${fmt1(r.qty, 2)} ${esc(r.unit)}</td><td class="n">${price(r)}</td><td class="n">${r.sum != null ? fmt(r.sum) : '—'}</td></tr>`; });
   }
-  html += `<tr class="tot"><td colspan="3">ИТОГО материалы (ориентировочно)</td><td class="n">${fmt(E.total)}</td></tr>`;
-  if (E.per_m2) html += `<tr><td colspan="3">На 1 м² застройки</td><td class="n">${fmt(E.per_m2)}</td></tr>`;
+  html += `<tr class="tot"><td colspan="${cs}">ИТОГО материалы (ориентировочно)</td><td class="n">${fmt(E.total)}</td></tr>`;
+  if (E.per_m2) html += `<tr><td colspan="${cs}">На 1 м² застройки</td><td class="n">${fmt(E.per_m2)}</td></tr>`;
   pbody.innerHTML = html + `</table><div class="note">${esc(E.note || '')}</div>${discHtml()}`;
+  pbody.querySelectorAll('tr.er').forEach(tr => tr.onclick = () => tr.classList.toggle('open'));
 }
 function isoMark(mark) {
   S.iso = new Set(M.parts.filter(p => p.mark === mark).map(p => p.id));
