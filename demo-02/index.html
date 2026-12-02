@@ -642,6 +642,26 @@ function clipZ(geo, mtx) {
   r.setAttribute('position', new THREE.Float32BufferAttribute(op, 3)); r.setAttribute('normal', new THREE.Float32BufferAttribute(on, 3));
   return r;
 }
+const ARM = {}, ARMV = {};
+const AR_LOOK = [ // [регулярка по имени материала, правки]
+  [/Стекл|Триплекс/i, { roughness: 0.04, metalness: 0, opacity: 0.32, envMapIntensity: 1.6 }],
+  [/Нержав/i, { roughness: 0.22, metalness: 1 }],
+  [/кассета серебр|оцинкованная тёмная/i, { roughness: 0.38, metalness: 0.75 }],
+  [/оцинк|Отлив|Водосток|Профиль подвесного/i, { roughness: 0.35, metalness: 0.85 }],
+  [/кассета синяя|окрашен|Сэндвич|Дверь стальная|Кассета потолка/i, { roughness: 0.42, metalness: 0.3 }],
+  [/Эмалит|Светильник|белая эмаль|Маркировка/i, { roughness: 0.28, metalness: 0 }],
+  [/рифл/i, { roughness: 0.85, metalness: 0 }],
+  [/Керамогранит/i, { roughness: 0.5, metalness: 0 }],
+  [/Бетон|Стяжка|Подливка|Обетон|отмостк|Щеб|асфальт|плитка|бордюр|клей/i, { roughness: 0.95, metalness: 0 }],
+  [/Мембрана|ПВХ|Полипропилен|ЛДСП/i, { roughness: 0.6, metalness: 0 }],
+];
+function arMat(k) {
+  if (ARM[k]) return ARM[k];
+  const m = MAT[k].clone(), hit = AR_LOOK.find(([re]) => re.test(m.name));
+  if (hit) Object.assign(m, hit[1]);
+  return ARM[k] = m;
+}
+function arStepMat(k) { return ARMV[k] ||= Object.assign(arMat(k).clone(), { emissive: new THREE.Color(0xff7a00), emissiveIntensity: 0.55 }); }
 function arModel() {
   const g = new THREE.Group(); g.rotation.x = -Math.PI / 2; g.scale.setScalar(0.001);
   const inner = new THREE.Group(); g.add(inner); const b = new THREE.Box3();
@@ -649,7 +669,7 @@ function arModel() {
   meshes.forEach(m => {
     if (!m.userData.vis || noAR.has(m.userData.p.layer)) return;
     const geo = clipZ(m.geometry, m.userData.base); if (!geo.attributes.position.count) return;
-    const k = new THREE.Mesh(geo, MAT[m.userData.p.mat]); k.castShadow = true; k.userData = { step: m.userData.p.step, mat: m.userData.p.mat }; inner.add(k);
+    const k = new THREE.Mesh(geo, arMat(m.userData.p.mat)); k.castShadow = true; k.userData = { step: m.userData.p.step, mat: m.userData.p.mat }; inner.add(k);
     geo.computeBoundingBox(); b.union(geo.boundingBox);
   });
   if (!b.isEmpty()) inner.position.set(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, 0);
@@ -660,10 +680,18 @@ $('#xrBar').addEventListener('beforexrselect', e => e.preventDefault());
 async function startXR(A) {
   const ui = $('#xrUI'); ui.style.display = 'block';
   let session;
-  try { session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: ui } }); }
+  try { session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'light-estimation'], domOverlay: { root: ui } }); }
   catch (e) { ui.style.display = 'none'; throw e; }
   const xs = new THREE.Scene(), xcam = new THREE.PerspectiveCamera();
-  xs.add(new THREE.HemisphereLight(0xffffff, 0x8796a6, 1.4));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8796a6, 1.4); xs.add(hemi);
+  // Отражения: запасная «комната» → потом карта окружения с камеры телефона (light-estimation, Android Chrome)
+  const [{ RoomEnvironment }, { XREstimatedLight }] = await Promise.all([
+    import('three/addons/environments/RoomEnvironment.js'), import('three/addons/webxr/XREstimatedLight.js')]);
+  const pmrem = new THREE.PMREMGenerator(renderer), roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  xs.environment = roomEnv;
+  const xrLight = new XREstimatedLight(renderer); let est = false;
+  xrLight.addEventListener('estimationstart', () => { est = true; xs.add(xrLight); hemi.visible = false; if (xrLight.environment) xs.environment = xrLight.environment; upd(); });
+  xrLight.addEventListener('estimationend', () => { est = false; xs.remove(xrLight); hemi.visible = true; xs.environment = roomEnv; sl.intensity = 1.5; sl.color.set(0xffffff); sl.position.set(-R * 0.8, R * 2, R); upd(); });
   const R = Math.max(A.size.x, A.size.y, A.size.z) / 1000 + 1;
   const holder = new THREE.Group(); holder.visible = false; xs.add(holder); holder.add(A.g);
   const sl = new THREE.DirectionalLight(0xffffff, 1.5); sl.castShadow = true; sl.shadow.mapSize.set(2048, 2048);
@@ -677,7 +705,8 @@ async function startXR(A) {
   await renderer.xr.setSession(session);
   const hts = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
   // scl — масштаб (1 = натуральная величина), dist — насколько модель отодвинута дальше круга, м
-  let mode = 'move', rot = 0, found = false, t0 = null, scl = 1, dist = 0;
+  let mode = 'move', rot = 0, found = false, t0 = null, scl = 1, dist = 0, shScl = 1;
+  const sunDir = new THREE.Vector3(), Y_UP = new THREE.Vector3(0, 1, 0);
   const bFix = $('#xrFix'), fwd = new THREE.Vector3(), anchor = new THREE.Vector3();
   const sclTxt = () => scl >= 0.995 && scl <= 1.005 ? '1:1' : scl < 1 ? `1:${+(1 / scl).toFixed(1)}` : `${+scl.toFixed(1)}:1`;
   const upd = () => {
@@ -687,6 +716,7 @@ async function startXR(A) {
     $('#xrMsg').textContent = !found ? 'Медленно поводите телефоном над землёй — ищу поверхность…' : si != null && mode === 'fixed' ? stepTxt + '◀ ▶ — листать этапы, «Готовая» — вся модель.'
       : mode === 'move' ? `Модель едет за белым кругом${dist > 0.1 ? `, ещё на ${dist.toFixed(0)} м дальше` : ''}. Отодвинуть — проведите пальцем вверх или «Дальше». Масштаб — щипок двумя пальцами или − / +, поворот — двумя пальцами или ⟲ ⟳. Потом «Зафиксировать».`
       : `Модель стоит на месте (масштаб ${sclTxt()}) — экран можно не трогать, ходите и снимайте. «Двигать» — переставить.`;
+    if (found && est) $('#xrMsg').textContent += ' ☀ Свет и отражения — с камеры.';
   };
   const setScl = v => { scl = Math.min(3, Math.max(0.01, v)); if (Math.abs(scl - 1) < 0.04) scl = 1; upd(); };
   const setDist = v => { dist = Math.min(80, Math.max(0, v)); upd(); };
@@ -695,7 +725,7 @@ async function startXR(A) {
   const parts = []; A.g.traverse(o => { if (o.isMesh && o.userData.step != null) parts.push(o); });
   const showStep = () => {
     const n = si == null ? null : M.steps[si].n;
-    parts.forEach(o => { o.visible = n == null || o.userData.step <= n; o.material = n != null && o.userData.step === n ? variant(o.userData.mat, 'step') : MAT[o.userData.mat]; });
+    parts.forEach(o => { o.visible = n == null || o.userData.step <= n; o.material = n != null && o.userData.step === n ? arStepMat(o.userData.mat) : arMat(o.userData.mat); });
     $('#xrStep').textContent = si == null ? '🏗 Сборка по шагам' : `🏠 Шаг ${si + 1}/${M.steps.length}`;
     $('#xrSPrev').disabled = si == null || si === 0; $('#xrSNext').disabled = si != null && si === M.steps.length - 1;
     upd();
@@ -738,11 +768,19 @@ async function startXR(A) {
       }
     }
     holder.scale.setScalar(scl);
+    if (est) {
+      const dl = xrLight.directionalLight; dl.visible = false; // светит наш sl — с тенью
+      sl.color.copy(dl.color); sl.intensity = dl.intensity;
+      sunDir.copy(dl.position).normalize(); if (sunDir.y < 0.15) sunDir.y = 0.15;
+      sl.position.copy(sunDir.normalize().applyAxisAngle(Y_UP, -rot)).multiplyScalar(R * 2);
+      if (xrLight.environment && xs.environment !== xrLight.environment) xs.environment = xrLight.environment;
+    }
+    if (shScl !== scl) { shScl = scl; Object.assign(sl.shadow.camera, { left: -R * scl, right: R * scl, top: R * scl, bottom: -R * scl, far: R * 6 * scl }); sl.shadow.camera.updateProjectionMatrix(); }
     ret.visible = mode === 'move' && !!pose;
     holder.rotation.y = rot;
     renderer.render(xs, xcam);
   });
-  session.addEventListener('end', () => { renderer.setAnimationLoop(null); renderer.xr.enabled = false; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; hts.cancel?.(); ui.style.display = 'none'; resize(); });
+  session.addEventListener('end', () => { renderer.setAnimationLoop(null); renderer.xr.enabled = false; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; hts.cancel?.(); xs.remove(xrLight); pmrem.dispose(); ui.style.display = 'none'; resize(); });
 }
 let mvLoaded = false;
 $('#bAR').onclick = async () => {
