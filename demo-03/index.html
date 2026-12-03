@@ -272,7 +272,13 @@ const gTex = (() => { const c = document.createElement('canvas'); c.width = c.he
   x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c); })();
 // спокойная земля без рисунка: на телефоне мелкая текстура рябит (решение владельца 02.12.2026)
 // матовый Ламберт без отражений окружения: на iPhone PMREM даёт на шероховатой земле белые «искры»
-const groundMat = new THREE.MeshLambertMaterial({ color: 0xdcdad3, alphaMap: gTex, transparent: true, opacity: 0.95, depthWrite: false });
+// iPhone: полупрозрачная земля на прозрачном канвасе даёт пятна при наложении на CSS-фон страницы (модель непрозрачна — на ней пятен нет).
+// Поэтому небо рисуется внутри WebGL (scene.background), канвас непрозрачный, земля — без освещения (MeshBasic).
+const skyBg = dark => { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, dark ? '#0f1822' : '#b9d3ea'); g.addColorStop(0.62, dark ? '#2a3440' : '#eef2f0'); g.addColorStop(1, dark ? '#2a3440' : '#eef2f0'); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+scene.background = skyBg(false);
+const groundMat = new THREE.MeshBasicMaterial({ color: 0xdcdad3, alphaMap: gTex, transparent: true, depthWrite: false });
 const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 64), groundMat); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = false; ground.renderOrder = -1; scene.add(ground);
 const shadowCatcher = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.ShadowMaterial({ opacity: 0.22, precision: 'highp' })); shadowCatcher.rotation.x = -Math.PI / 2; shadowCatcher.position.y = 0.002; shadowCatcher.receiveShadow = true; scene.add(shadowCatcher);
 // отметка планировки (мм от ±0.000): трава не должна закрывать отмостку и благоустройство проекта
@@ -280,7 +286,8 @@ const GROUND_Y = (M.meta.ground_mm ?? 0) / 1000; ground.position.y = GROUND_Y; s
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = PHONE_EARLY ? -0.002 : -0.0005; sun.shadow.normalBias = PHONE_EARLY ? 0.05 : 0.02;
 
 function applyTheme() { // земля: светлая днём, приглушённая ночью
-  groundMat.color.set(document.documentElement.dataset.theme === 'dark' ? 0x3b4148 : 0xdcdad3); kick();
+  const dk = document.documentElement.dataset.theme === 'dark'; groundMat.color.set(dk ? 0x3b4148 : 0xdcdad3);
+  if (scene.background?.isTexture) { scene.background.dispose(); scene.background = skyBg(dk); } kick();
 }
 $('#bTheme').onclick = () => {
   const r = document.documentElement, dark = getComputedStyle(r).getPropertyValue('--bg').trim() === '#1a1f25';
