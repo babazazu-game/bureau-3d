@@ -306,6 +306,31 @@ for (const [k, m] of Object.entries(M.materials)) {
   MAT[k].name = m.name || k;
   if (/LED-цифры/i.test(MAT[k].name)) { MAT[k].emissive = new THREE.Color(m.color); MAT[k].emissiveIntensity = 1.0; MAT[k].roughness = 0.2; } // светящиеся LED-точки
   else if (/световой/i.test(MAT[k].name)) { MAT[k].emissive = new THREE.Color(m.color); MAT[k].emissiveIntensity = 0.3; }
+  const pat = /Кирпич/i.test(MAT[k].name) ? 'brick' : /Плитка фартука/i.test(MAT[k].name) ? 'tile' : null;
+  if (pat) { MAT[k].map = patTex(pat, m.color); MAT[k].color.set(0xffffff); MAT[k].roughness = 0.9; MAT[k].metalness = 0; }
+}
+// рисунок кладки и плитки (UV — развёртка «по кубу» в метрах, см. boxUV): кирпич 250×65, шов 10, перевязка в полкирпича
+function patTex(kind, hex) {
+  const base = new THREE.Color(hex), c = document.createElement('canvas'), x = c.getContext('2d');
+  let seed = 9; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const css = (col, f) => `rgb(${[col.r, col.g, col.b].map(v => Math.round(Math.min(1, v * f) * 255)).join(',')})`;
+  const srgb = base.clone().convertLinearToSRGB();
+  let W, H;
+  if (kind === 'brick') {
+    W = 1.04; H = 0.6; const px = 512 / W; c.width = 512; c.height = Math.round(H * px);
+    x.fillStyle = '#cfc8bb'; x.fillRect(0, 0, c.width, c.height);
+    for (let r = 0; r < 8; r++) for (let b = -1; b < 5; b++) {
+      const x0 = (b * 0.26 + (r % 2) * 0.13) * px, y0 = (H - (r + 1) * 0.075) * px;
+      x.fillStyle = css(srgb, 0.82 + rnd() * 0.3); x.fillRect(x0 + 0.005 * px, y0 + 0.005 * px, 0.25 * px, 0.065 * px);
+      x.fillStyle = 'rgba(0,0,0,0.06)'; x.fillRect(x0 + 0.005 * px, y0 + 0.058 * px, 0.25 * px, 0.012 * px); // тень у нижнего края кирпича
+    }
+  } else { // плитка 200×200, шов 3
+    W = H = 0.4; const px = 512 / W; c.width = c.height = 512;
+    x.fillStyle = '#9d988f'; x.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { x.fillStyle = css(srgb, 0.97 + rnd() * 0.05); x.fillRect((i * 0.2 + 0.0015) * px, (j * 0.2 + 0.0015) * px, 0.197 * px, 0.197 * px); }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.repeat.set(1 / W, 1 / H); return t;
 }
 function variant(k, kind) {
   const key = k + '|' + kind; if (MATV[key]) return MATV[key];
@@ -401,6 +426,7 @@ for (const p of M.parts) {
       const asset = M.assets[p.asset], geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(asset.positions, 3)); geo.setIndex(asset.indices);
       const faces = geo.toNonIndexed(); faces.computeVertexNormals(); faces.userData.edges = new THREE.EdgesGeometry(faces, 32);
+      if (MAT[p.mat]?.map) boxUV(faces); // кирпич, плитка: рисунок по развёртке (координаты группы = модели, мм)
       GEO[key] = faces; geo.dispose();
     }
     g = GEO[key]; base.fromArray(p.matrix);
@@ -421,7 +447,8 @@ const batches = [];
   for (const m of meshes) {
     const p = m.userData.p, k = p.layer + '|' + p.mat + '|' + p.step; G[k] ||= { layer: p.layer, mat: p.mat, step: p.step, g: [], e: [] };
     const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+    const keepUV = !!MAT[p.mat]?.map && !!g.attributes.uv;
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal' && !(keepUV && a === 'uv')) g.deleteAttribute(a);
     G[k].g.push(g.applyMatrix4(m.userData.base));
     if (m.children[0]) G[k].e.push(m.children[0].geometry.clone().applyMatrix4(m.userData.base));
   }
