@@ -125,6 +125,76 @@ export async function surfaces(plan,advance){
           a+=dot(a,a.yzx+33.33);
           return fract((a.x+a.y)*a.z);
         }
+        float noise2d(vec2 p){
+          vec2 i=floor(p),u=fract(p);
+          u=u*u*(3.-2.*u);
+          return mix(mix(hash21(i),hash21(i+vec2(1.,0.)),u.x),
+                     mix(hash21(i+vec2(0.,1.)),hash21(i+1.),u.x),u.y);
+        }
+        // A courtyard on the same datum as the tower bases. Distances in metres.
+        vec3 street(vec2 p,vec3 air){
+          vec2 uv=p+vec2(28.,8.);
+          float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.5,.05,2.);
+          float road=abs(mod(uv.y,96.)-60.);
+          float crossRoad=abs(mod(uv.x,160.)-88.);
+          float edge=min(road,crossRoad);
+          float noise=noise2d(uv*.29)*.12+noise2d(uv*1.4)*.085;
+          float walkway=abs(mod(uv.x+uv.y*.56,35.)-17.5);
+          vec3 garden=vec3(.34,.42,.27)+noise;
+          vec3 path=vec3(.59,.565,.52)+noise*.48;
+          vec3 c=mix(path,garden,smoothstep(10.-aa,10.+aa,edge)*smoothstep(.95-aa,.95+aa,walkway));
+          float lane=abs(mod(edge+.05,3.5)-.15);
+          float dash=step(3.,mod(uv.x+uv.y,7.));
+          float stripe=1.-smoothstep(.04,.12+aa,lane);
+          vec3 asphalt=vec3(.29,.305,.32)+noise*.36+stripe*dash*.25/(1.+aa*4.);
+          c=mix(c,asphalt,1.-smoothstep(7.-aa,7.+aa,edge));
+          float lampX=mod(uv.x,21.)-10.5;
+          float lampD=length(vec2(lampX,road-8.4));
+          // Two staggered lines of roadside trees with sunlit crowns and soft shadows.
+          vec2 grid=vec2(uv.x+step(60.,mod(uv.y,96.))*4.,road-10.);
+          vec2 id=floor(grid/7.);
+          float seed=hash21(id);
+          vec2 d=mod(grid,7.)-3.5+(vec2(seed,hash21(id+.7))-.5)*1.1;
+          float trees=step(0.,id.y)*step(id.y,1.)*step(14.,abs(mod((id.x+.5)*7.-step(60.,mod(uv.y,96.))*4.,160.)-88.))*step(.13,seed);
+          float radius=2.1+seed*.70;
+          float crown=noise2d(p*2.7);
+          float height=length(d)+(.095-noise)*5.+.54*(crown-.5);
+          float rim=1.-smoothstep(radius-.92,radius,height);
+          c*=1.-.46*trees*(1.-smoothstep(radius-1.,radius+1.,length(d+vec2(.7,-.6))));
+          vec3 leaves=mix(vec3(.15,.24,.16),vec3(.42,.49,.24),seed)+noise*.68;
+          c=mix(c,leaves*(.46+.32*rim+.36*crown+.095*(d.x-d.y)),trees*(1.-smoothstep(radius-aa,radius+aa,height)));
+          // Service lane, parked vehicles and pools of light along the main avenue.
+          float parking=abs(road-28.);
+          float apron=1.-smoothstep(4.-aa,4.+aa,parking);
+          c=mix(c,asphalt*.91,apron*smoothstep(9.,11.,crossRoad));
+          vec2 carID=vec2(floor(uv.x/2.82),floor((uv.y+2.)/48.));
+          float tone=hash21(carID);
+          vec2 pos=vec2(mod(uv.x,2.82)-1.41,road-28.);
+          float car=max(abs(pos.x)-.92,abs(pos.y)-1.94);
+          float parked=step(.29,tone)*step(11.,abs(mod((carID.x+.5)*2.82,160.)-88.))*(1.-smoothstep(-aa,aa,car));
+          vec3 paint=mix(vec3(.16,.18,.21),vec3(.93,.91,.87),tone*tone);
+          if(tone>.53&&tone<.60)paint=vec3(.58,.17,.09);
+          c=mix(c,paint*(1.-.64*smoothstep(.48,.81,abs(pos.y))*(1.-smoothstep(1.24,1.53,abs(pos.y)))),parked);
+          float castShade=0.;
+          for(int i=0;i<3;i++){
+            float z=i==0?598.:i==1?284.:113.;
+            float block=34.+float(i)*3.;
+            float idX=floor((p.x+clamp((z-p.y)*.53,0.,14.))/block);
+            vec2 seedB=vec2(idX,sign(P.z)*17.+float(i)*7.);
+            float width=8.+8.*hash21(seedB+4.);
+            float dx=p.x-(idX+.5)*block;
+            float dz=p.y-z;
+            float hasTower=step(24.,abs(mod((idX+.5)*block+28.,160.)-88.));
+            float base=max(abs(dx)-width,abs(dz-5.)-6.);
+            float footprint=1.-smoothstep(-2.,3.,base);
+            c=mix(c,path*.77,footprint*hasTower);
+            float shade=max(abs(dx+clamp(-dz*.53,0.,14.))-width,abs(dz+8.)-12.);
+            castShade=max(castShade,hasTower*max(.52*exp(-max(base,0.)*.37),.35*(1.-smoothstep(-1.,2.,shade))));
+          }
+          c*=1.-castShade;
+          vec3 night=c*vec3(.2,.26,.39)+vec3(1.,.60,.27)*(.45*exp(-lampD*.38)+1.15*exp(-lampD*2.));
+          return mix(mix(night,c,day),air,clamp((p.y-36.)*.002,.095,.81));
+        }
         vec3 skyline(vec3 ray){
           float side=sign(P.z);
           vec2 slope=ray.xy/max(.08,abs(ray.z));
@@ -132,10 +202,15 @@ export async function surfaces(plan,advance){
           vec3 skyDay=mix(vec3(1.14,1.07,.95),vec3(.54,.77,1.02),lift);
           vec3 skyDusk=mix(vec3(.84,.47,.35),vec3(.08,.15,.34),sqrt(lift));
           vec3 air=mix(skyDusk,skyDay,day);
-          vec3 city=air;
+          float reach=(cameraPosition.y+42.)/max(.001,-ray.y);
+          vec2 ground=(cameraPosition.xz+ray.xz*reach)*vec2(1.,side);
+          vec3 city=mix(air,street(ground,air),smoothstep(.018,.09,-slope.y));
+          float cloud=noise2d(slope*vec2(2.,9.))*.64+noise2d(slope*vec2(6.,17.))*.36;
+          city=mix(city,mix(vec3(.91,.63,.49),vec3(1.,.99,.965),day),
+                   .46*smoothstep(.5,.82,cloud)*lift);
           for(int layer=0;layer<3;layer++){
             float l=float(layer);
-            float distanceZ=layer==0?620.:layer==1?266.:113.;
+            float distanceZ=layer==0?598.:layer==1?284.:113.;
             vec2 q=cameraPosition.xy+slope*(distanceZ-side*cameraPosition.z);
             float block=34.+l*3.;
             float id=floor(q.x/block);
@@ -143,12 +218,14 @@ export async function surfaces(plan,advance){
             float style=hash21(seed);
             float x=mod(q.x,block)-block*.5;
             float width=8.+8.*hash21(seed+4.);
-            float roof=(floor(7.+style*17.)*3.1-42.)-l*7.;
+            float roof=floor(7.+style*17.-l*2.)*3.1-42.;
             float y=q.y-roof;
             float aa=max(.015,fwidth(q.y));
             float edge=max(abs(x)-width,y);
             edge=min(edge,max(abs(x+2.)-width*.42,y-2.));
-            float cover=1.-smoothstep(-aa,aa,edge);
+            edge=max(edge,-42.-q.y);
+            float hasTower=step(24.,abs(mod((id+.5)*block+28.,160.)-88.));
+            float cover=hasTower*(1.-smoothstep(-aa,aa,edge));
             float corner=width*(.19+.52*hash21(seed+5.));
             float wing=max(0.,x-corner);
             float bay=2.45+1.45*hash21(seed+6.);
@@ -156,6 +233,7 @@ export async function surfaces(plan,advance){
             vec2 cell=abs(fract(grid)-.5);
             vec2 blur=min(vec2(.45),fwidth(grid)*.48);
             vec2 pane=1.-smoothstep(vec2(.32,.33)-blur,vec2(.32,.33)+blur,cell);
+            float balcony=step(.45,hash21(seed+31.))*step(2.,mod(floor(grid.x),4.));
             float glass=pane.x*pane.y*step(y,-.35);
             float shade=smoothstep(corner,corner+aa,x);
             vec3 facade=mix(vec3(.81,.77,.70),vec3(.52,.59,.65),hash21(seed+3.));
@@ -165,8 +243,15 @@ export async function surfaces(plan,advance){
             float sill=1.-smoothstep(.015,.018+blur.y,abs(fract(grid.y)-.09));
             facade=mix(facade,paneColor,glass*(.92-.26*mullion))*(1.-shade*.29);
             facade*=1.-.19*sill-.18*(1.-smoothstep(.13,.13+aa,abs(y+.49)));
-            float lamp=smoothstep(.62,.74,hash21(floor(grid)+seed*32.));
-            vec3 dusk=vec3(.065,.095,.17)+lamp*glass*vec3(1.24,.79,.36);
+            float rail=1.-smoothstep(.085,.10+blur.y,abs(fract(grid.y)-.21));
+            facade=mix(facade,facade*.64+vec3(.12,.18,.2)*rail,balcony);
+            facade*=1.-.13*(1.-smoothstep(.06,.065+blur.x,abs(fract(grid.x)-.12)));
+            float pier=step(.45,hash21(seed+15.))*step(1.,mod(floor(grid.x),3.));
+            facade*=1.-.19*pier*(1.-glass);
+            facade*=.76+.24*smoothstep(-42.,-24.,q.y);
+            float lamp=smoothstep(.60,.82,hash21(floor(grid)+seed*32.));
+            vec3 lampTint=mix(vec3(1.14,.67,.29),vec3(.9,.93,1.),pow(tint,4.));
+            vec3 dusk=vec3(.055,.071,.135)+facade*.104+lamp*glass*lampTint*(1.-.64*mullion)*(.88-.36*rail);
             vec3 building=mix(dusk,facade,day);
             city=mix(city,mix(building,air,.68-.22*l),cover);
           }
@@ -208,8 +293,18 @@ export async function surfaces(plan,advance){
           float opened=1.;
           if(px.y<1174. && px.x>500.) opened=px.x<819.?openings.x:openings.y;
           if(px.y>1668. && px.x>800.) opened=openings.z;
-          float natural=(.50+.29*window+.115*pow(window,4.))*(.47+.53*opened);
+          // Glazing centres and sill/head are defined by window() in arena.py.
+          // Approximate the solid angle of the opening and the surface's
+          // incidence to separate the cool window light from the warm bounce.
+          float midX=px.x<500.?371.:px.x<819.?666.:957.5;
+          float paneY=px.y>1668.?2016.:664.;
+          vec3 toPane=vec3((midX-px.x)/scale,1.565-h,(paneY-px.y)/scale);
+          float distance2=dot(toPane,toPane);
+          float exposure=window*opened/(1.+.095*distance2);
+          float incidence=clamp(dot(toPane,n)*inversesqrt(distance2+.19)+.18,0.,1.);
+          float natural=(.50+.195*window+.045*pow(window,4.))*(.47+.53*opened);
           vec3 lit=mix(vec3(.16,.19,.27),sky*natural,day)*facing;
+          lit+=mix(vec3(.082,.114,.187),vec3(.288,.357,.448),day)*exposure*(.18+.82*incidence);
           vec3 warm=vec3(1.,.79,.56);
           lit+=light*warm*(.115+.19*(1.-day))*(.8+.19*h);
           for(int i=0;i<${plan.lights.length};i++){
@@ -249,14 +344,14 @@ export async function surfaces(plan,advance){
           // Recessed strip below the floating cabinet, 1.98 m long.
           float strip=step(px.x,819.)*band(px.y-891.,91.,24.)*exp(-abs(px.x-786.)*.039);
           lit+=light*vec3(1.,.65,.32)*strip*(1.-smoothstep(.10,.29,h))*(.40+.40*(1.-day));
-          lit+=warm*light*pool(vec3(-.89,1.5,-2.36),vec3(.68,.57,1.1))*.41;
+          lit+=warm*light*pool(vec3(-.89,1.5,-2.36),vec3(.68,.57,1.1))*(.41-.15*day);
           float contact=texture2D(floorMask,px/vec2(1200.,2100.)).r;
           float ao=mix(contact,1.,smoothstep(0.,.38,h));
           ao*=.81+.19*smoothstep(.0,.3,2.81-h+max(0.,-n.y));
           float sunX=px.x+(px.y-675.)*.49+h*30.;
           float sunPatch=band(sunX-660.,88.,16.)*(1.-.66*band(sunX-660.,3.,7.));
           sunPatch*=band(px.y-910.+h*115.,115.,24.)*step(505.,px.x)*step(px.x,815.);
-          lit+=vec3(.32,.265,.19)*sunPatch*day*opened*max(0.,n.y*.85+n.x*.42);
+          lit+=vec3(.25,.209,.15)*sunPatch*day*opened*max(0.,n.y*.85+n.x*.42);
           vec3 col=surface*lit*ao;
           #if defined(SOFA_FINISH) || defined(CURTAIN_FINISH) || defined(RUG_FINISH) || defined(CREAM_FINISH) || defined(MOSS_FINISH) || defined(CARAMEL_FINISH) || defined(THROW_FINISH)
             float fuzz=pow(max(0.,1.-abs(dot(eye,n))),3.);
@@ -264,7 +359,16 @@ export async function surfaces(plan,advance){
             col*=1.+.42*(grain-mean);
           #elif defined(STONE_FINISH) || defined(TILE_FINISH) || defined(WALNUT_FINISH) || defined(FLOOR_FINISH)
             vec3 halfVector=normalize(eye+normalize(vec3(.05,.6,south>.0?1.:-1.)));
-            col+=sky*pow(max(dot(halfVector,n),0.),24.)*.17*day*opened;
+            // Soft, rough reflection of the window opening on polished finishes.
+            vec3 ray=reflect(-eye,n);
+            float depth=abs(toPane.z)/max(.025,abs(ray.z));
+            vec2 hit=abs(ray.xy*depth-toPane.xy);
+            float rough=.28+.18*depth;
+            vec2 shape=1.-smoothstep(vec2(1.)-rough,vec2(1.)+rough,hit);
+            float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.);
+            float reflectedPane=shape.x*shape.y*smoothstep(.0,.18,ray.z*sign(toPane.z));
+            col+=vec3(.86,.93,1.)*(.085+.21*fresnel)*reflectedPane*opened*day*window;
+            col+=sky*pow(max(dot(halfVector,n),0.),24.)*.095*day*opened;
           #endif
           #ifdef CANVAS_FINISH
             // Original landscape prints. Use wall coordinates in metres,
@@ -331,7 +435,7 @@ export async function surfaces(plan,advance){
             col*=.76+.24*smoothstep(0.,31.,edge+abs(n.z)*50.);
           #endif
           #ifdef CEILING_FINISH
-            col=surface*mix(vec3(.12,.15,.21),vec3(.58+.22*window),day)+warm*.19*light;
+            col=surface*mix(vec3(.12,.15,.21),vec3(.54+.20*window)*(.72+.28*opened),day)+warm*.19*light+vec3(.10,.13,.18)*exposure;
           #endif
           #ifdef CURTAIN_FINISH
             float wave=.53+.43*abs(n.z)+n.x*.085;

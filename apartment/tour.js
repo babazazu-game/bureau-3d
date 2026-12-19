@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js?v=20261219e';
+import {surfaces} from './finish.js?v=20261219g';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -86,11 +86,24 @@ function currentRoom(){
   if(at(x,y,rooms[6][5]))return rooms[6];
   return rooms.find(room=>at(x,y,room[5]))||rooms[4];
 }
+let fitHeight=1,fitWidth=1,shiftY=0;
 function resize(){
   camera.aspect=innerWidth/innerHeight;
   const narrow=camera.aspect<.8;
   const walkingFov=narrow?82:camera.aspect>2?55:63;
   camera.fov=overhead?24:walkingFov+(view==='wide'?(narrow?14:11):0);
+  if(overhead){
+    // Reserve the actual toolbar area, including mobile safe insets. A side
+    // zoom control leaves the full height available above the bottom nav.
+    const controls=$('zoomPanel').getBoundingClientRect();
+    const side=controls.height>controls.width;
+    const above=document.querySelector('header').getBoundingClientRect().bottom+12;
+    const bar=document.querySelector('nav').getBoundingClientRect().top;
+    const below=innerHeight-(side||!controls.height?bar:controls.top)+12;
+    fitHeight=Math.max(.30,1-(above+below)/innerHeight);
+    fitWidth=side?Math.max(.40,1-2*(innerWidth-controls.left+10)/innerWidth):.92;
+    shiftY=(below-above)/(2*innerHeight);
+  }
   applyZoom();
   renderer.setPixelRatio(Math.min(devicePixelRatio,levels[profile],Math.sqrt(3000000/(innerWidth*innerHeight))));
   renderer.setSize(innerWidth,innerHeight,false);
@@ -120,12 +133,11 @@ function positionAbove(){
   camera.rotation.set(-elevation,azimuth,0,'YXZ');
   const inverse=camera.quaternion.clone().invert();
   const slope=Math.tan(T.MathUtils.degToRad(camera.fov/2));
-  const safeHeight=Math.max(.48,1-190/innerHeight);
   let distance=0;
   for(const x of [229,1114])for(const y of [655,2025])for(const h of [0,plan.height]){
     corner.copy(toWorld(x,y,h)).sub(center).applyQuaternion(inverse);
-    const horizontal=Math.abs(corner.x)/(.92*camera.aspect);
-    const vertical=Math.abs(corner.y)/safeHeight;
+    const horizontal=Math.abs(corner.x)/(fitWidth*camera.aspect);
+    const vertical=Math.abs(corner.y)/fitHeight;
     distance=Math.max(distance,corner.z+Math.max(horizontal,vertical)/slope);
   }
   camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(center);
@@ -172,8 +184,8 @@ const fingers=new Map();
 let pinch=null, left=0, topOffset=0;
 const maxZoom=4;
 function applyZoom(){
-  if(overhead && zoom>1){
-    camera.setViewOffset(innerWidth,innerHeight,left*innerWidth,topOffset*innerHeight,
+  if(overhead){
+    camera.setViewOffset(innerWidth,innerHeight,left*innerWidth,(topOffset+shiftY)*innerHeight,
       innerWidth/zoom,innerHeight/zoom);
   }else camera.clearViewOffset();
   refresh();
@@ -515,7 +527,7 @@ $('plan').onclick=()=>{
 };
 $('help').onclick=()=>{
   show('Как осмотреть квартиру');
-  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка управляет общим светом.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
+  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка управляет общим светом.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
 };
 $('close').onclick=()=>modal.close();
 modal.onclick=e=>{if(e.target===modal)modal.close();};

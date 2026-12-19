@@ -87,5 +87,5 @@ body.overview #zoomPanel{display:flex}
 #zoomPanel #zoomReset{font-size:14px;width:56px;font-variant-numeric:tabular-nums}
 #zoomPanel button:disabled{opacity:.4;cursor:default}
 #zoomPanel button:enabled:hover{background:#ffffff26}
-body.measuring #zoomPanel{display:none}
-@media(max-height:520px){#zoomPanel{left:auto;right:14px;bottom:50%;transform:translateY(50%);flex-direction:column}}
+body.measuring #zoomPanel{visibility:hidden;pointer-events:none}
+@media(max-height:520px),(min-aspect-ratio:6/5){#zoomPanel{left:auto;right:14px;bottom:50%;transform:translateY(50%);flex-direction:column}}
