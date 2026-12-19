@@ -10,6 +10,7 @@ const palette = {
   view:'ffffff', glow:'ffdfad', led:'fff0cb', voile:'fff8e9', glass:'abc6ca'
 };
 const finishes = {
+  sand:['rough_linen',1.45,.48],
   throw:['rough_linen',1.2,.85], moss:['rough_linen',1.8,.81], caramel:['rough_linen',1.65,.72],
   floor:['laminate_floor_02',.42,.48], oak:['natural_walnut_veneer',.63,.42],
   walnut:['natural_walnut_veneer',.41,.74], stone:['marble_01',.48,.36], tile:['marble_01',.46,.2],
@@ -64,7 +65,7 @@ function contactMap(plan,model){
 // The atlas stores 64 horizontal slices in an 8 x 8 grid. Convert once to
 // a single-channel, linearly filtered WebGL2 volume (4.06 MiB on the GPU).
 async function loadVolume(maxSize){
-  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261220b');
+  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261220e');
   // Some mobile GPUs cap all three axes at 256. Resample only Z. Each
   // source row of tiles maps to an integral number of destination rows.
   const w=208,h=Math.min(320,maxSize);
@@ -113,6 +114,8 @@ export async function surfaces(plan,advance,maxSize=320){
   clearTimeout(timer);
   const common={
     baked:{value:baked},
+    sunDepth:{value:null},sunMatrix:{value:new T.Matrix4()},
+    sunVector:{value:new T.Vector3(.30,.63,-1).normalize()},
     wetDoors:{value:new T.Vector2()},
     dynamicEdges:{value:[...plan.doors,...plan.curtains].map(()=>new T.Vector4())},
     reflected:{value:null},panelCenter:{value:new T.Vector3()},
@@ -122,6 +125,8 @@ export async function surfaces(plan,advance,maxSize=320){
     opened:{value:1}, // Compatibility with cached tour.js from the first release.
     openings:{value:new T.Vector3(1,1,1)},television:{value:0},scale:{value:plan.scale},
   };
+  // Same animated edge as the collision and contact-shadow passes.
+  common.loggiaLeaf={value:common.dynamicEdges.value[0]};
   const materials=new Map();
   function material(key,action){
     const lampIndex=action.startsWith('lamp')?Number(action.slice(4)):-1;
@@ -152,6 +157,10 @@ export async function surfaces(plan,advance,maxSize=320){
         varying vec2 coord;
         uniform vec3 tint,openings;
         uniform vec2 wetDoors;
+        uniform highp sampler2DShadow sunDepth;
+        uniform mat4 sunMatrix;
+        uniform vec3 sunVector;
+        uniform vec4 loggiaLeaf;
         #ifdef STATIC_VOLUME
           uniform highp sampler3D baked;
           #if defined(FLOOR_FINISH) || defined(TILE_FINISH) || defined(RUG_FINISH)
@@ -427,11 +436,33 @@ export async function surfaces(plan,advance,maxSize=320){
           vec3 lit=mix(vec3(.16,.19,.27),sky*natural,day)*facing;
           lit+=mix(vec3(.082,.114,.187),vec3(.288,.357,.448),day)*exposure*(.18+.82*incidence);
           vec3 warm=vec3(1.,.79,.56);
-          lit+=light*warm*(.115+.19*(1.-day))*(.8+.19*h);
+          // Keep bedside and desk lamps inside their own rooms. The general
+          // switch controls the fixed strips, each shade supplies its own bounce.
+          bool bedroom=px.x>824.5 && px.y<1174.;
+          bool nursery=px.x>800. && px.y>1671.;
+          float baseLight=light;
+          if(bedroom)baseLight=.40*light+.30*(bulbs[1]+bulbs[2]);
+          if(nursery)baseLight=.18*light+.285*(bulbs[3]+bulbs[4])+.125*(bulbs[5]+bulbs[6]);
+          lit+=baseLight*warm*(.115+.19*(1.-day))*(.8+.19*h);
           for(int i=0;i<${plan.lights.length};i++){
-            vec3 delta = positions[i]-P;
+            bool bedside=i==1||i==2;
+            bool child=i>=3&&i<=6;
+            if(bedside!=bedroom || child!=nursery)continue;
+            vec3 delta=positions[i]-P;
             float d=dot(delta,delta);
-            lit+=warm*bulbs[i]*(.08+.54*max(0.,dot(normalize(delta),n)))/(1.+d*3.5);
+            float cosine=max(0.,dot(delta,n)*inversesqrt(d+.008));
+            if(bedside||child){
+              // The lower opening spreads light over the table, the shade
+              // itself is a larger, softer source on the adjacent wall.
+              float fall=max(delta.y,0.);
+              float radial=dot(delta.xz,delta.xz);
+              float poolWeight=exp(-radial/(.024+.54*fall*fall))*smoothstep(.04,.20,fall);
+              float down=i>=5?.49:.66;
+              float wash=(.117+.51*cosine)/(1.+2.8*d);
+              lit+=vec3(1.,.828,.61)*bulbs[i]*(wash+down*poolWeight*cosine/(1.+d*1.32));
+            }else{
+              lit+=warm*bulbs[i]*(.08+.54*cosine)/(1.+d*3.5);
+            }
           }
           // Under-cabinet and wardrobe strip wash.
           if(px.x<320. && px.y>864. && px.y<1230. && h<1.58){
@@ -502,10 +533,45 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           float ao=mix(contact,1.,smoothstep(0.,.38,h));
           ao*=.81+.19*smoothstep(.0,.3,2.81-h+max(0.,-n.y));
-          float sunX=px.x+(px.y-675.)*.49+h*30.;
-          float sunPatch=band(sunX-660.,88.,16.)*(1.-.66*band(sunX-660.,3.,7.));
-          sunPatch*=band(px.y-910.+h*115.,115.,24.)*step(505.,px.x)*step(px.x,815.);
-          lit+=vec3(.25,.209,.15)*sunPatch*day*opened*max(0.,n.y*.85+n.x*.42);
+          // North glazing only. Intersect the same light ray with the
+          // curtain rail, including its gathered width at the open limit.
+          float incidenceSun=max(0.,dot(sunVector,n));
+          if(day>.001 && px.y<1169. && incidenceSun>.04){
+            float aperture=1.;
+            float railX=px.x+(px.y-682.)*sunVector.x/(-sunVector.z);
+            if(px.x>500. && px.y>682.){
+              float paneWidth=px.x<819.?96.:95.5;
+              float halfClear=opened*(paneWidth+17.-46.9);
+              float feather=1.4+.012*(px.y-682.);
+              aperture=1.-smoothstep(halfClear-feather,halfClear+feather,abs(railX-midX));
+              aperture*=smoothstep(0.,.06,opened);
+            }
+            // A closed balcony door intercepts sunlight before it reaches
+            // the kitchen. Solve the intersection with the current leaf plane.
+            if(px.x<500. && px.y>790.){
+              vec2 axis=loggiaLeaf.zw;
+              vec2 normal=normalize(vec2(-axis.y,axis.x));
+              float t=dot(loggiaLeaf.xy-px,normal)/dot(sunVector.xz,normal);
+              vec2 hit=px+sunVector.xz*t-loggiaLeaf.xy;
+              float u=dot(hit,normalize(axis));
+              float z=h+t*sunVector.y/scale;
+              float feather=.85+.011*max(t,0.);
+              float edge=max(max(-u,u-length(axis)),(z-2.207)*scale);
+              aperture*=1.-smoothstep(2.,4.,t)*(1.-smoothstep(-feather,feather,edge));
+            }
+            vec3 proj=(sunMatrix*vec4(P+n*.023,1.)).xyz*.5+.5;
+            proj.z-=.00053;
+            vec2 texel=1./vec2(textureSize(sunDepth,0));
+            float visible=0.;
+            // Tent-filtered comparisons. No per-pixel seed or jitter.
+            for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
+              vec2 delta=vec2(float(a),float(b))*texel*1.47;
+              float weight=float((2-abs(a))*(2-abs(b)));
+              visible+=weight*texture(sunDepth,proj+vec3(delta,0.));
+            }
+            float beam=visible*(1./16.)*day*aperture*incidenceSun;
+            lit+=vec3(.59,.495,.372)*beam;
+          }
           vec3 col=surface*lit*ao;
           #if defined(SOFA_FINISH) || defined(CURTAIN_FINISH) || defined(RUG_FINISH) || defined(CREAM_FINISH) || defined(MOSS_FINISH) || defined(CARAMEL_FINISH) || defined(THROW_FINISH)
             float fuzz=pow(max(0.,1.-abs(dot(eye,n))),3.);
@@ -563,12 +629,34 @@ export async function surfaces(plan,advance,maxSize=320){
           #ifdef OLIVE_FINISH
             col*=.73+.37*abs(n.y)+.08*sin(70.*h);
           #endif
+          #if defined(TAUPE_FINISH) || defined(ROSE_FINISH) || defined(SAGE_FINISH) || defined(CREAM_FINISH) || defined(SAND_FINISH)
+            // Fine warp and weft are filtered away as the camera backs up.
+            if((bedroom||nursery)&&h>.245&&h<1.12){
+              vec2 warp=coord*vec2(1430.,1620.);
+              vec2 envelope=1.-smoothstep(vec2(.9),vec2(3.),fwidth(warp));
+              col*=1.+.047*dot(sin(warp),envelope);
+              col*=.89+.11*max(0.,n.y)+.039*max(0.,n.x);
+              // Short contact shadows where the pillows meet the fitted sheet.
+              if(h<.50 && n.y>.7){
+                float tuck=bedroom?band(px.x-854.,15.,10.)*band(px.y-880.,58.,13.):
+                  band(px.y-1770.,16.,8.)*band(abs(px.x-949.)-95.,27.,9.);
+                col*=1.-.23*tuck;
+              }
+              col+=lit*.067*pow(max(0.,1.-abs(dot(eye,n))),3.);
+            }
+          #endif
           #if defined(TAUPE_FINISH) || defined(ROSE_FINISH) || defined(SAGE_FINISH)
-            if(h>.42 && h<.68 && px.x>810.){
-              float across=px.y>1600.?px.x:px.y;
-              float seam=abs(fract(across/18.)-.5)*18.;
-              col*=1.-.045*(1.-smoothstep(.08,.35,seam));
-              col+=lit*.075*pow(max(0.,1.-abs(dot(eye,n))),3.);
+            if(h>.32 && h<.74 && ((bedroom&&px.x>866.)||(nursery&&px.y>1784.&&px.y<1924.))){
+              vec2 panel=bedroom?px.yx-vec2(880.,872.5):px-vec2(px.x<950.?854.:1044.,1790.5);
+              float along=panel.y/(bedroom?141.:131.);
+              float width=bedroom?18.25:19.5;
+              float stitch=abs(fract((panel.x+.44*sin(panel.y*.11))/width+.5)-.5)*width;
+              float pixel=max(fwidth(panel.x),.025);
+              float line=(1.-smoothstep(.02,.15+pixel*.5,stitch))*min(1.,.29/pixel);
+              float top=smoothstep(.37,.83,abs(n.y));
+              col*=1.-top*(.078*line+.043*exp(-stitch*1.12));
+              // Short occlusion under the folded throw and at the head of the duvet.
+              col*=1.-.14*exp(-abs(abs(along-.7425)-.1225)*74.)-.12*exp(-abs(along)*21.);
             }
           #endif
           #ifdef SOFA_FINISH
@@ -589,7 +677,7 @@ export async function surfaces(plan,advance,maxSize=320){
             col*=.76+.24*smoothstep(0.,31.,edge+abs(n.z)*50.);
           #endif
           #ifdef CEILING_FINISH
-            if(!wet)col=surface*mix(vec3(.12,.15,.21),vec3(.54+.20*window)*(.72+.28*opened),day)+warm*.19*light+vec3(.10,.13,.18)*exposure;
+            if(!wet)col=surface*mix(vec3(.12,.15,.21),vec3(.54+.20*window)*(.72+.28*opened),day)+warm*.19*baseLight+vec3(.10,.13,.18)*exposure;
           #endif
           #ifdef CURTAIN_FINISH
             float wave=.53+.43*abs(n.z)+n.x*.085;
@@ -604,7 +692,11 @@ export async function surfaces(plan,advance,maxSize=320){
             col=mix(vec3(.12,.14,.21)+vec3(.21,.15,.10)*light,vec3(.96,.96,.95),day)*(.82+.18*abs(n.z));
           #endif
           #ifdef GLOW_FINISH
-            col=mix(col,vec3(1.,.87,.66),power);
+            float edge=abs(dot(n,eye));
+            float diffuse=.74+.26*smoothstep(.0,.95,edge);
+            vec3 shade=vec3(1.19,.953,.688)*diffuse;
+            if(n.y<-.5)shade=vec3(1.52,1.29,.96);
+            col=mix(col,shade,power);
           #endif
           #ifdef LED_FINISH
             col=mix(col,vec3(1.,.91,.72),light);

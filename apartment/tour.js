@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
-import {surfaces} from './finish.js?v=20261220c';
+import {surfaces} from './finish.js?v=20261220e';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -754,13 +754,58 @@ function frame(now){
     }
   }
 }
+// Static orthographic depth from the sun. The camera and hardware filtering
+// stay fixed in world space while the viewer moves. The moving curtain masks
+// are applied separately in the material, so they never need another pass.
+const sunCamera=new T.OrthographicCamera(-5.9,5.9,3.35,-3.35,.1,26);
+let daylightMap;
+function captureSun(){
+  const focus=new T.Vector3(1.93,1.23,-3.44);
+  const w=coarse.matches?1152:1536,h=coarse.matches?654:872;
+  if(!daylightMap){
+    const depth=new T.DepthTexture(w,h,T.UnsignedIntType);
+    depth.compareFunction=T.LessEqualCompare;
+    depth.minFilter=depth.magFilter=T.LinearFilter;
+    daylightMap=new T.WebGLRenderTarget(w,h,{depthTexture:depth,format:T.RedFormat});
+  }
+  sunCamera.position.copy(focus).addScaledVector(shared.sunVector.value,13);
+  sunCamera.lookAt(focus);
+  sunCamera.updateMatrixWorld();
+  shared.sunMatrix.value.multiplyMatrices(sunCamera.projectionMatrix,sunCamera.matrixWorldInverse);
+  const hidden=[];
+  model.traverse(obj=>{
+    if(!obj.isMesh||!obj.visible)return;
+    const {finish,action}=obj.userData;
+    if(!['static','roof','television'].includes(action)||['view','glass','water'].includes(finish)){
+      hidden.push(obj);
+      obj.visible=false;
+    }
+  });
+  const depthOnly=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false});
+  const roof=actionObjects('roof').filter(obj=>!obj.visible);
+  try{
+    for(const obj of roof)obj.visible=true;
+    scene.overrideMaterial=depthOnly;
+    marks.visible=false;
+    renderer.setRenderTarget(daylightMap);
+    renderer.render(scene,sunCamera);
+    shared.sunDepth.value=daylightMap.depthTexture;
+  }finally{
+    renderer.setRenderTarget(null);
+    scene.overrideMaterial=null;
+    for(const obj of hidden)obj.visible=true;
+    for(const obj of roof)obj.visible=false;
+    marks.visible=true;
+    depthOnly.dispose();
+  }
+}
 async function run(){
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
   renderer.setClearColor(0xc0b5a9);
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json?v=20261219e');
+  const response=await fetch('plan.json?v=20261220e');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
@@ -768,7 +813,7 @@ async function run(){
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
   const [gltf,colors]=await Promise.all([
-    new GLTFLoader().loadAsync('arena.glb?v=20261220b'),
+    new GLTFLoader().loadAsync('arena.glb?v=20261220e'),
     surfaces(plan,advance,maxSize)
   ]);
   model=gltf.scene;
@@ -783,6 +828,8 @@ async function run(){
     interactive.get(action).push(obj);
   });
   scene.add(model);
+  captureSun();
+  canvas.addEventListener('webglcontextrestored',captureSun);
   shared.floorMask.value=colors.contactMap(plan,model);
   // Only the fallback needs a normal pass, GTAO and two denoising passes.
   if(!shared.baked.value&&(renderer.extensions.has('EXT_color_buffer_float')||
