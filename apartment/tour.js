@@ -54,9 +54,27 @@ let azimuth=0,elevation=0,zoom=1;
 let gtao;
 // arena.py writes one left/right pair per window in facade order.
 let curtainPairs;
-let shadowsDirty=true;
+let shadowsDirty=true,paintDirty=true,ready=false,queued=false;
+// One pending frame at most. Resume on input, a scene change or a new viewport.
+function wake(){
+  if(!ready||queued||document.hidden)return;
+  queued=true;
+  requestAnimationFrame(frame);
+}
+function repaint(){
+  paintDirty=true;
+  wake();
+}
+function refresh(){
+  shadowsDirty=true;
+  repaint();
+}
+modal.addEventListener('close',wake);
+addEventListener('pageshow',refresh);
+document.addEventListener('visibilitychange',refresh);
+
 const shadowCamera=new T.Matrix4();
-canvas.addEventListener('webglcontextrestored',()=>{shadowsDirty=true;});
+canvas.addEventListener('webglcontextrestored',refresh);
 const transparent=[];
 let yaw=0,pitch=-.16,player=[678,1140],profile=1;
 const levels=[.85,1.25,1.75],radius=17;
@@ -92,7 +110,8 @@ function orient(){
   camera.position.copy(toWorld(...player,view==='wide'?1.29:1.5));
   camera.rotation.set(pitch,yaw,0,'YXZ');
   camera.updateMatrixWorld();
-  $('room').textContent=currentRoom()[0];
+  const name=currentRoom()[0];
+  if($('room').textContent!==name)$('room').textContent=name;
 }
 // Fit all eight corners of the apartment between the header and toolbar.
 const center=new T.Vector3(),corner=new T.Vector3();
@@ -157,7 +176,7 @@ function applyZoom(){
     camera.setViewOffset(innerWidth,innerHeight,left*innerWidth,topOffset*innerHeight,
       innerWidth/zoom,innerHeight/zoom);
   }else camera.clearViewOffset();
-  shadowsDirty=true;
+  refresh();
   $('zoomReset').textContent=Number(zoom.toFixed(1)).toLocaleString('ru')+'×';
   $('zoomOut').disabled=zoom<=1;
   $('zoomIn').disabled=zoom>=maxZoom;
@@ -237,7 +256,12 @@ function animate(dt){
       obj.position.x=(c.x-500)/plan.scale*(1-sx);
     }
   }
-  shared.day.value=T.MathUtils.damp(shared.day.value,Number(day),4,dt);
+  const end=Number(day);
+  if(shared.day.value!==end){
+    const next=T.MathUtils.damp(shared.day.value,end,4,dt);
+    shared.day.value=Math.abs(next-end)<.001?end:next;
+    paintDirty=true;
+  }
   curtainPairs.forEach(([a,b],i)=>shared.openings.value.setComponent(i,1-(a.value+b.value)/2));
 }
 let timer;
@@ -248,6 +272,7 @@ function notice(s){
   timer=setTimeout(()=>$('tip').hidden=true,2200);
 }
 function lamp(index,on){
+  repaint();
   plan.lights[index].on=on;
   for(const obj of actionObjects('lamp'+index)){
     obj.material.uniforms.power.value=Number(on);
@@ -255,6 +280,7 @@ function lamp(index,on){
   shared.bulbs.value[index]=Number(on);
 }
 function activate(id){
+  wake();
   if(id.startsWith('door')){
     const d=plan.doors.find(v=>v.id===id);
     d.goal=1-d.goal;
@@ -271,6 +297,7 @@ function activate(id){
     for(const f of pair)f.goal=goal;
   }else if(id==='television'){
     shared.television.value=1-shared.television.value;
+    repaint();
   }
 }
 function target(x,y){
@@ -285,12 +312,14 @@ function action(hit){
 const marks=new T.Group();
 scene.add(marks);
 function clearMeasure(){
+  repaint();
   firstPoint=null;
   for(const child of marks.children){child.geometry.dispose();child.material.dispose();}
   marks.clear();
   $('length').textContent='Укажите первую точку';
 }
 function measure(point){
+  repaint();
   if(!firstPoint)clearMeasure();
   const dot=new T.Mesh(new T.SphereGeometry(.018),new T.MeshBasicMaterial({color:0xf8be68,depthTest:false}));
   dot.position.copy(point);
@@ -338,8 +367,12 @@ addEventListener('keydown',e=>{
     if(id)activate(id);
   }
   keys.add(e.code);
+  wake();
 });
 addEventListener('keyup',e=>keys.delete(e.code));
+// The canvas handles taps and drags via pointer events. Consume the native
+// touch gesture here so it cannot swallow a toolbar tap just after a swipe.
+canvas.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
 canvas.onpointerdown=e=>{
   if(e.button!==0)return;
   if(overhead&&e.pointerType==='touch'){
@@ -375,6 +408,7 @@ canvas.onpointermove=e=>{
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(Math.hypot(dx,dy)>4)drag.turned=true;
   if(!drag.turned)return;
+  wake();
   if(overhead){
     azimuth=drag.azimuth-dx*4/innerWidth;
     if(view==='doll')elevation=T.MathUtils.clamp(drag.elevation+dy*2/innerHeight,.45,1.52);
@@ -405,6 +439,7 @@ stick.onpointerdown=e=>{
 };
 stick.onpointermove=e=>{
   if(e.pointerId!==joystick)return;
+  wake();
   const r=stick.getBoundingClientRect();
   movement.set((e.clientX-r.left-r.width/2)/33,(e.clientY-r.top-r.height/2)/33).clampLength(0,1);
   stick.firstElementChild.style.transform='translate('+movement.x*30+'px,'+movement.y*30+'px)';
@@ -486,6 +521,7 @@ $('close').onclick=()=>modal.close();
 modal.onclick=e=>{if(e.target===modal)modal.close();};
 $('time').onclick=()=>{
   day=!day;
+  wake();
   $('time').innerHTML=icon(day?'sun':'moon');
   $('time').ariaLabel=$('time').title=day?'Включить вечер':'Включить день';
   notice(day?'День':'Вечер');
@@ -516,7 +552,7 @@ $('expand').onclick=async()=>{
   else await document.documentElement.requestFullscreen();
 };
 const coarse=matchMedia('(pointer:coarse)');
-let lastFrame=0,windowTime=0,frames=0,good=0;
+let continuing=false,lastFrame=0,windowTime=0,frames=0,good=0;
 // Three r170: use the two existing half-float targets as a ping-pong pair.
 // Reject hits across silhouettes and let samples follow a sloping wall.
 function configureShadows(pass){
@@ -634,6 +670,7 @@ function draw(){
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
   const moved=shadowsDirty||!shadowCamera.equals(camera.matrixWorld);
+  if(!moved&&!paintDirty)return false;
   if(gtao&&moved){
     for(const obj of transparent)obj.visible=false;
     marks.visible=false;
@@ -648,15 +685,20 @@ function draw(){
   reflectRoom(moved);
   renderer.render(scene,camera);
   shadowCamera.copy(camera.matrixWorld);
-  shadowsDirty=false;
+  shadowsDirty=paintDirty=false;
   return moved;
 }
+const moveCodes=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 function frame(now){
+  queued=false;
   const elapsed=(now-lastFrame)/1000;
   lastFrame=now;
-  const dt=Math.min(.05,elapsed);
+  const active=continuing||elapsed<.15;
+  const dt=active?Math.min(.05,elapsed):1/60;
+  continuing=false;
   if(!modal.open){
-    if(!overhead)walk(dt);
+    const walking=!overhead&&(movement.lengthSq()>0||moveCodes.some(code=>keys.has(code)));
+    if(walking)walk(dt);
     orient();
     animate(dt);
     if(!overhead&&coarse.matches){
@@ -664,7 +706,7 @@ function frame(now){
       $('use').hidden=!viewTarget||measuring;
     }
     const moved=draw();
-    if(moved&&elapsed<1){
+    if(moved&&active&&elapsed>0&&elapsed<1){
       windowTime+=elapsed;
       frames++;
     }
@@ -675,8 +717,12 @@ function frame(now){
       if(good>=3&&profile<2){profile++;good=0;resize();}
       windowTime=frames=0;
     }
+    if(walking||shared.day.value!==Number(day)||
+       plan.doors.some(d=>d.goal!==d.value)||plan.curtains.some(c=>c.goal!==c.value)){
+      continuing=true;
+      wake();
+    }
   }
-  requestAnimationFrame(frame);
 }
 async function run(){
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
@@ -719,7 +765,8 @@ async function run(){
   animate(1);orient();advance();
   draw();
   $('boot').hidden=true;
-  requestAnimationFrame(frame);
+  ready=true;
+  wake();
 }
 run().catch(err=>{
   console.error(err);
