@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js?v=20261219b';
+import {surfaces} from './finish.js?v=20261219c';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -34,9 +34,9 @@ const rooms=[
   ['Холл','8,08',450,1358,-1.06,[401,1175,810,1440]],
   ['Коридор','6,76',867,1616,0,[810,1175,930,1668]],
   ['Гардеробная','2,16',691,1378,-.75,[660,1290,810,1435]],
-  ['Ванная','4,00',972,1502,-1.98,[930,1397,1100,1623]],
-  ['Санузел','2,84',968,1240,-1.55,[930,1175,1100,1336]],
-  ['Лоджия','2,72',403,731,.2,[240,666,500,793]]
+  ['Ванная','4,00',964,1487,-1.86,[930,1397,1100,1623]],
+  ['Санузел','2,84',959,1210,-1.94,[930,1175,1100,1336]],
+  ['Лоджия','2,72',388,741,-.55,[240,666,500,793]]
 ];
 const canvas=$('scene'),modal=$('modal'),content=$('content');
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,1,.025,50);
@@ -73,7 +73,7 @@ function resize(){
   const narrow=camera.aspect<.8;
   const walkingFov=narrow?82:camera.aspect>2?55:63;
   camera.fov=overhead?24:walkingFov+(view==='wide'?(narrow?14:11):0);
-  camera.updateProjectionMatrix();
+  applyZoom();
   renderer.setPixelRatio(Math.min(devicePixelRatio,levels[profile],Math.sqrt(3000000/(innerWidth*innerHeight))));
   renderer.setSize(innerWidth,innerHeight,false);
   if(gtao){
@@ -109,7 +109,7 @@ function positionAbove(){
     const vertical=Math.abs(corner.y)/safeHeight;
     distance=Math.max(distance,corner.z+Math.max(horizontal,vertical)/slope);
   }
-  camera.position.set(0,0,distance/zoom).applyQuaternion(camera.quaternion).add(center);
+  camera.position.set(0,0,distance).applyQuaternion(camera.quaternion).add(center);
   camera.updateMatrixWorld();
 }
 function selectView(id){
@@ -120,7 +120,7 @@ function selectView(id){
   if(!overhead)lastInterior=id;
   azimuth=id==='top'?0:innerWidth>innerHeight?1.16:.35;
   elevation=id==='top'?Math.PI/2:1.03;
-  zoom=1;
+  zoom=1;left=topOffset=0;
   camera.near=overhead?.5:.025;
   camera.far=overhead?200:50;
   for(const obj of actionObjects('roof'))obj.visible=!overhead;
@@ -147,11 +147,40 @@ $('views').onclick=()=>{
     content.append(row);
   }
 };
+// Crop the projection instead of moving through the roof when zooming.
+// Offset is in fractions of the fitted view, independent of devicePixelRatio.
+const fingers=new Map();
+let pinch=null, left=0, topOffset=0;
+const maxZoom=4;
+function applyZoom(){
+  if(overhead && zoom>1){
+    camera.setViewOffset(innerWidth,innerHeight,left*innerWidth,topOffset*innerHeight,
+      innerWidth/zoom,innerHeight/zoom);
+  }else camera.clearViewOffset();
+  shadowsDirty=true;
+  $('zoomReset').textContent=Number(zoom.toFixed(1)).toLocaleString('ru')+'×';
+  $('zoomOut').disabled=zoom<=1;
+  $('zoomIn').disabled=zoom>=maxZoom;
+}
+function zoomAt(value,x=.5,y=.5,anchorX=left+x/zoom,anchorY=topOffset+y/zoom){
+  zoom=T.MathUtils.clamp(value,1,maxZoom);
+  left=T.MathUtils.clamp(anchorX-x/zoom,0,1-1/zoom);
+  topOffset=T.MathUtils.clamp(anchorY-y/zoom,0,1-1/zoom);
+  applyZoom();
+}
+$('zoomIn').onclick=()=>zoomAt(zoom*1.35);
+$('zoomOut').onclick=()=>zoomAt(zoom/1.35);
+$('zoomReset').onclick=()=>zoomAt(1);
 canvas.onwheel=e=>{
   if(!overhead)return;
   e.preventDefault();
-  zoom=T.MathUtils.clamp(zoom*Math.exp(-e.deltaY*.001),1,2.3);
+  zoomAt(zoom*Math.exp(-e.deltaY*.0015),e.clientX/innerWidth,e.clientY/innerHeight);
 };
+function pair(){
+  const [a,b]=fingers.values();
+  return {x:(a.x+b.x)/(2*innerWidth),y:(a.y+b.y)/(2*innerHeight),
+    span:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+}
 function doorEdge(d,amount){
   const a=amount*d.turn*Math.PI/2;
   return [d.dx*Math.cos(a)-d.dy*Math.sin(a),d.dx*Math.sin(a)+d.dy*Math.cos(a)];
@@ -292,6 +321,7 @@ function tap(x,y){
 }
 function reset(){
   keys.clear();
+  fingers.clear();pinch=null;
   drag=joystick=null;
   movement.set(0,0);
   $('stick').firstElementChild.style.transform='';
@@ -310,11 +340,31 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 canvas.onpointerdown=e=>{
-  if(drag||e.button!==0)return;
+  if(e.button!==0)return;
+  if(overhead&&e.pointerType==='touch'){
+    if(fingers.size>=2)return;
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(fingers.size===2){
+      canvas.setPointerCapture(e.pointerId);
+      const {x,y,span}=pair();
+      pinch={span,zoom,u:left+x/zoom,v:topOffset+y/zoom};
+      drag=null;
+      return;
+    }
+  }
+  if(drag)return;
   canvas.setPointerCapture(e.pointerId);
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch,azimuth,elevation,turned:false};
 };
 canvas.onpointermove=e=>{
+  if(fingers.has(e.pointerId)){
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinch){
+      const {x,y,span}=pair();
+      zoomAt(pinch.zoom*span/pinch.span,x,y,pinch.u,pinch.v);
+      return;
+    }
+  }
   if(!drag||drag.id!==e.pointerId){
     if(e.pointerType==='mouse'&&!drag){
       canvas.style.cursor=measuring?'crosshair':overhead?'grab':action(target(e.clientX,e.clientY))?'pointer':'grab';
@@ -329,16 +379,23 @@ canvas.onpointermove=e=>{
     if(view==='doll')elevation=T.MathUtils.clamp(drag.elevation+dy*2/innerHeight,.45,1.52);
     return;
   }
-  const gain=(e.pointerType==='mouse'?-3.1:3.1)/Math.max(590,innerWidth);
+  const gain=-3.1/Math.max(590,innerWidth);
   yaw=drag.yaw+dx*gain;
   pitch=T.MathUtils.clamp(drag.pitch+dy*gain,-1.42,1.42);
 };
-canvas.onpointerup=e=>{
+function releasePointer(e){
+  if(fingers.delete(e.pointerId)&&pinch){
+    pinch=null;
+    // Continue rotation smoothly if one finger remains. Never interpret it as a tap.
+    for(const [id,{x,y}] of fingers)drag={id,x,y,yaw,pitch,azimuth,elevation,turned:true};
+    return;
+  }
   if(drag?.id!==e.pointerId)return;
-  if(!drag.turned)tap(e.clientX,e.clientY);
+  const activate=e.type==='pointerup'&&!drag.turned;
   drag=null;
-};
-canvas.onpointercancel=()=>drag=null;
+  if(activate)tap(e.clientX,e.clientY);
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=releasePointer;
 const stick=$('stick');
 stick.onpointerdown=e=>{
   joystick=e.pointerId;
@@ -363,7 +420,8 @@ function show(title){
 function enter(room){
   if(overhead)selectView(lastInterior);
   player=[room[2],room[3]];
-  yaw=room[4];pitch=-.12;
+  yaw=room[4];
+  pitch=room===rooms[7]||room===rooms[8]?-.36:room===rooms[9]?-.31:-.12;
   clearMeasure();
   modal.close();
   orient();
@@ -418,7 +476,7 @@ $('plan').onclick=()=>{
 };
 $('help').onclick=()=>{
   show('Как осмотреть квартиру');
-  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Ведите пальцем по экрану для поворота.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка управляет общим светом.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет мышью или пальцем, приближайте колёсиком. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
+  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка управляет общим светом.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
 };
 $('close').onclick=()=>modal.close();
 modal.onclick=e=>{if(e.target===modal)modal.close();};
@@ -552,12 +610,12 @@ async function run(){
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json');
+  const response=await fetch('plan.json?v=20261219c');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
   obstacles=[...plan.walls,...plan.furniture];
-  const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb'),surfaces(plan,advance)]);
+  const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb?v=20261219c'),surfaces(plan,advance)]);
   model=gltf.scene;
   shared=colors.common;
   model.traverse(obj=>{

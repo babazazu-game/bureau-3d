@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#342c27">
 <title>Arena Towers · БЮРО Квартира</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261219c">
 <script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
 </head>
 <body>
@@ -27,6 +27,11 @@
 <div id="tip" hidden></div>
 <div id="stick"><span></span></div>
 <div class="guide"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ходьба <i></i> тяните мышью для обзора</div>
+<div class="glass" id="zoomPanel" role="group" aria-label="Масштаб макета">
+  <button id="zoomOut" aria-label="Уменьшить">−</button>
+  <button id="zoomReset" aria-label="Показать квартиру целиком" title="Показать квартиру целиком">1×</button>
+  <button id="zoomIn" aria-label="Увеличить">+</button>
+</div>
 <nav>
   <button id="views" data-icon="cube">Вид</button>
   <button id="plan" data-icon="map">План</button>
@@ -45,5 +50,5 @@
   <div id="content"></div>
 </dialog>
 <div id="boot"><div class="intro">Arena Towers</div><span id="stage">Загружаем квартиру</span><progress id="progress" max="7" value="0"></progress></div>
-<script type="module" src="tour.js?v=20261219b"></script>
+<script type="module" src="tour.js?v=20261219c"></script>
 </body></html>

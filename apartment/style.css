@@ -80,3 +80,12 @@ body.overview #views { background:var(--copper); color:white }
   nav button { padding:0 7px; font-size:12px }
   #rooms svg:first-child { display:none }
 }
+
+#zoomPanel{display:none;position:fixed;bottom:calc(var(--safe) + 68px);left:50%;transform:translateX(-50%);padding:2px}
+body.overview #zoomPanel{display:flex}
+#zoomPanel button{width:44px;height:42px;font-size:23px;border-radius:22px}
+#zoomPanel #zoomReset{font-size:14px;width:56px;font-variant-numeric:tabular-nums}
+#zoomPanel button:disabled{opacity:.4;cursor:default}
+#zoomPanel button:enabled:hover{background:#ffffff26}
+body.measuring #zoomPanel{display:none}
+@media(max-height:520px){#zoomPanel{left:auto;right:14px;bottom:50%;transform:translateY(50%);flex-direction:column}}
