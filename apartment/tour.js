@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js?v=20261219c';
+import {surfaces} from './finish.js?v=20261219d';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -557,6 +557,73 @@ function renderShadows(pass){
   filter.uniforms.tDiffuse.value=pass.pdRenderTarget.texture;
   pass.renderPass(renderer,filter,pass.gtaoRenderTarget,0xffffff,1);
 }
+// Off-axis view through a mirror-sized near plane. Render at most the
+// current room's panel. A fixed camera does not need a second scene draw.
+const mirrorCamera=new T.PerspectiveCamera();
+const mirrorFrustum=new T.Frustum(),clipMatrix=new T.Matrix4();
+const eyeOffset=new T.Vector3();
+let panels,reflection,lastPanel,lastLight;
+function setupPanels(){
+  panels=new Map();
+  // Coordinates are the visible faces of the three panels in arena.py.
+  for(const [room,x,y,h,w,height,side] of [
+    [4,540,1419.25,1.635,78,1.47,false],
+    [7,1081.6,1512,1.615,67,1.03,true],
+    [8,1081.6,1220,1.615,41,1.03,true]
+  ]){
+    const p=toWorld(x,y,h),width=w/plan.scale;
+    const right=side?new T.Vector3(0,0,-1):new T.Vector3(1,0,0);
+    const normal=side?new T.Vector3(-1,0,0):new T.Vector3(0,0,-1);
+    const size=new T.Vector3(side?.03:width,height,side?width:.03);
+    const bounds=new T.Box3().setFromCenterAndSize(p,size);
+    panels.set(rooms[room],{p,right,normal,width,height,bounds,side});
+  }
+}
+function reflectRoom(moved){
+  const panel=!overhead&&panels.get(currentRoom());
+  shared.reflected.value=null;
+  shared.panelSize.value.set(0,0);
+  if(!panel){lastPanel=null;return;}
+  const {p,right,normal,width,height,bounds,side}=panel;
+  mirrorFrustum.setFromProjectionMatrix(clipMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  eyeOffset.subVectors(camera.position,p);
+  const distance=eyeOffset.dot(normal);
+  if(distance<.06||!mirrorFrustum.intersectsBox(bounds)){lastPanel=null;return;}
+  const lightKey=[shared.light.value,Math.round(shared.day.value*40),...shared.bulbs.value,
+    shared.television.value].join('/');
+  if(!reflection)reflection=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
+  if(moved||panel!==lastPanel||lastLight!==lightKey){
+    const resolution=[224,352,512][profile];
+    reflection.setSize(Math.round(resolution*width/height),resolution);
+    mirrorCamera.position.copy(camera.position).addScaledVector(normal,-2*distance);
+    mirrorCamera.rotation.set(0,side?Math.PI/2:0,0);
+    const u=-eyeOffset.dot(right),v=-eyeOffset.y;
+    mirrorCamera.near=distance+.002;
+    mirrorCamera.far=25;
+    mirrorCamera.projectionMatrix.makePerspective(u-width/2,u+width/2,v+height/2,v-height/2,
+      mirrorCamera.near,mirrorCamera.far);
+    mirrorCamera.projectionMatrixInverse.copy(mirrorCamera.projectionMatrix).invert();
+    mirrorCamera.updateMatrixWorld();
+    // The screen-space shadow texture and measurement dots belong to the main eye.
+    const viewport=shared.viewport.value;
+    const sx=viewport.x,sy=viewport.y;
+    try{
+      viewport.set(0,0);
+      marks.visible=false;
+      renderer.setRenderTarget(reflection);
+      renderer.render(scene,mirrorCamera);
+    }finally{
+      renderer.setRenderTarget(null);
+      marks.visible=true;
+      viewport.set(sx,sy);
+    }
+    lastPanel=panel;lastLight=lightKey;
+  }
+  shared.panelCenter.value.copy(p);
+  shared.panelRight.value.copy(right);
+  shared.panelSize.value.set(width,height);
+  shared.reflected.value=reflection.texture;
+}
 function draw(){
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
@@ -572,6 +639,7 @@ function draw(){
       marks.visible=true;
     }
   }
+  reflectRoom(moved);
   renderer.render(scene,camera);
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=false;
@@ -618,6 +686,7 @@ async function run(){
   const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb?v=20261219c'),surfaces(plan,advance)]);
   model=gltf.scene;
   shared=colors.common;
+  setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
     const {action,finish}=obj.userData;

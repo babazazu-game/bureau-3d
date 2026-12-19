@@ -70,6 +70,8 @@ export async function surfaces(plan,advance){
     advance();
   }));
   const common={
+    reflected:{value:null},panelCenter:{value:new T.Vector3()},
+    panelSize:{value:new T.Vector2()},panelRight:{value:new T.Vector3()},
     floorMask:{value:null},occlusion:{value:null},viewport:{value:new T.Vector2()},day:{value:1},light:{value:1},bulbs:{value:plan.lights.map(()=>1)},
     positions:{value:plan.lights.map(l=>new T.Vector3((l.x-500)/plan.scale,l.z,(l.y-1174)/plan.scale))},
     opened:{value:1}, // Compatibility with cached tour.js from the first release.
@@ -101,6 +103,11 @@ export async function surfaces(plan,advance){
         varying vec3 P,N;
         varying vec2 coord;
         uniform vec3 tint,openings;
+        #ifdef MIRROR_FINISH
+          uniform sampler2D reflected;
+          uniform vec3 panelCenter,panelRight;
+          uniform vec2 panelSize;
+        #endif
         uniform sampler2D albedo, floorMask, occlusion;
         uniform vec2 viewport;
         uniform float day,light,power,television,tiling,alpha,strength,scale;
@@ -198,6 +205,14 @@ export async function surfaces(plan,advance){
             float d=dot(delta,delta);
             lit+=warm*bulbs[i]*(.08+.54*max(0.,dot(normalize(delta),n)))/(1.+d*3.5);
           }
+          // Soft light from the mirrors and the overhead wet-room fixtures.
+          if(px.x>935. && (px.y>1179. && px.y<1330. || px.y>1402. && px.y<1617.)){
+            float offsetY=px.y-(px.y<1330.?1220.:1512.);
+            float wallDistance=abs(px.x-1082.);
+            vec3 offset=vec3(wallDistance*.022,offsetY*.019,(h-1.54)*1.5);
+            float halo=exp(-wallDistance*.095)*band(offsetY,30.,24.)*band(h-1.61,.51,.25);
+            lit+=light*vec3(1.,.89,.75)*(.105+.30/(1.+dot(offset,offset))+.49*halo);
+          }
           // Four recessed downlights in the living room (arena.py).
           if(px.x>500. && px.x<820. && px.y<1169.){
             vec2 nearestSpot=(abs(px-vec2(665.5,878.))-vec2(72.5,115.))/scale;
@@ -255,7 +270,15 @@ export async function surfaces(plan,advance){
             col=mix(col,vec3(1.,.91,.72),light);
           #endif
           #ifdef MIRROR_FINISH
-            col+=vec3(.23)*max(0.,eye.x*.46+eye.z*.55+.5);
+            vec3 local=P-panelCenter;
+            if(panelSize.x>0. && length(local)<1. && abs(dot(n,panelRight))<.3 && abs(n.y)<.3){
+              vec2 uv=.5+vec2(dot(local,panelRight),local.y)/panelSize;
+              col=texture2D(reflected,uv).rgb*vec3(.92,.95,.96)+lit*.045;
+            }else col+=vec3(.23)*max(0.,eye.x*.46+eye.z*.55+.5);
+          #endif
+          #ifdef CERAMIC_FINISH
+            vec3 gloss=normalize(eye+normalize(vec3(.24,1.,.39)));
+            col+=lit*(.16*pow(max(0.,dot(gloss,n)),42.)+.05*pow(1.-min(1.,abs(dot(eye,n))),4.));
           #endif
           #ifdef TV_FINISH
             col+=.09*window*day*band(eye.z-.7,.08,.15);
