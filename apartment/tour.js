@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js';
+import {surfaces} from './finish.js?v=20261219b';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -52,6 +52,8 @@ const views=[
 let view='wide',lastInterior='wide',overhead=false;
 let azimuth=0,elevation=0,zoom=1;
 let gtao;
+// arena.py writes one left/right pair per window in facade order.
+let curtainPairs;
 let shadowsDirty=true;
 const shadowCamera=new T.Matrix4();
 canvas.addEventListener('webglcontextrestored',()=>{shadowsDirty=true;});
@@ -206,7 +208,7 @@ function animate(dt){
     }
   }
   shared.day.value=T.MathUtils.damp(shared.day.value,Number(day),4,dt);
-  shared.opened.value=1-plan.curtains.reduce((a,c)=>a+c.value,0)/plan.curtains.length;
+  curtainPairs.forEach(([a,b],i)=>shared.openings.value.setComponent(i,1-(a.value+b.value)/2));
 }
 let timer;
 function notice(s){
@@ -230,10 +232,12 @@ function activate(id){
     const i=Number(id.slice(4));
     lamp(i,!plan.lights[i].on);
   }else if(id.startsWith('fold')||id==='sheers'){
-    const c=plan.curtains.find(v=>v.id===id)||plan.curtains.reduce((a,b)=>
-      Math.abs(a.x-player[0])+Math.abs(a.y-player[1])<Math.abs(b.x-player[0])+Math.abs(b.y-player[1])?a:b);
-    const pair=plan.curtains.filter(v=>v.y===c.y&&Math.abs(v.x-c.x)<270);
-    const goal=1-c.goal;
+    const pair=curtainPairs.find(group=>group.some(c=>c.id===id))||
+      curtainPairs.reduce((a,b)=>{
+        const distance=([l,r])=>Math.hypot((l.x+r.x)/2-player[0],l.y-player[1]);
+        return distance(a)<distance(b)?a:b;
+      });
+    const goal=1-pair[0].goal;
     for(const f of pair)f.goal=goal;
   }else if(id==='television'){
     shared.television.value=1-shared.television.value;
@@ -451,6 +455,50 @@ $('expand').onclick=async()=>{
 };
 const coarse=matchMedia('(pointer:coarse)');
 let lastFrame=0,windowTime=0,frames=0,good=0;
+// Three r170: use the two existing half-float targets as a ping-pong pair.
+// Reject hits across silhouettes and let samples follow a sloping wall.
+function configureShadows(pass){
+  const filter=pass.pdMaterial;
+  filter.uniforms.axis={value:new T.Vector2()};
+  filter.fragmentShader=`
+    varying vec2 vUv;
+    uniform sampler2D tDiffuse,tNormal,tDepth;
+    uniform mat4 cameraProjectionMatrixInverse;
+    uniform vec2 resolution,axis;
+    vec3 positionAt(vec2 uv,float depth){
+      vec4 p=cameraProjectionMatrixInverse*vec4(uv*2.-1.,depth*2.-1.,1.);
+      return p.xyz/p.w;
+    }
+    void main(){
+      float depth=texture2D(tDepth,vUv).x;
+      if(depth>=1.){gl_FragColor=vec4(1.);return;}
+      vec3 center=positionAt(vUv,depth);
+      vec3 n=normalize(texture2D(tNormal,vUv).xyz*2.-1.);
+      float sum=texture2D(tDiffuse,vUv).r, weight=1.;
+      for(int i=-4;i<=4;i++){
+        if(i==0) continue;
+        vec2 uv=vUv+axis*float(i)/resolution;
+        vec3 neighbor=positionAt(uv,texture2D(tDepth,uv).x);
+        vec3 normal=texture2D(tNormal,uv).xyz*2.-1.;
+        float plane=abs(dot(neighbor-center,n));
+        float w=exp(-.115*float(i*i))*smoothstep(.55,.97,dot(normal,n))
+                *(1.-smoothstep(.008,.055,plane));
+        sum+=w*texture2D(tDiffuse,uv).r;
+        weight+=w;
+      }
+      gl_FragColor=vec4(vec3(sum/weight),1.);
+    }`;
+  shared.occlusion.value=pass.gtaoRenderTarget.texture;
+}
+function renderShadows(pass){
+  const filter=pass.pdMaterial;
+  filter.uniforms.axis.value.set(1,0);
+  filter.uniforms.tDiffuse.value=pass.gtaoRenderTarget.texture;
+  pass.render(renderer);
+  filter.uniforms.axis.value.set(0,1);
+  filter.uniforms.tDiffuse.value=pass.pdRenderTarget.texture;
+  pass.renderPass(renderer,filter,pass.gtaoRenderTarget,0xffffff,1);
+}
 function draw(){
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
@@ -459,7 +507,7 @@ function draw(){
     for(const obj of transparent)obj.visible=false;
     marks.visible=false;
     try{
-      gtao.render(renderer);
+      renderShadows(gtao);
     }finally{
       renderer.setRenderTarget(null);
       for(const obj of transparent)obj.visible=true;
@@ -526,14 +574,14 @@ async function run(){
     gtao=new GTAOPass(scene,camera,1,1);
     gtao.output=GTAOPass.OUTPUT.Off;
     gtao.updateGtaoMaterial({radius:.38,thickness:.65,distanceExponent:1.55,samples:9});
-    gtao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:4,rings:2,samples:8});
-    shared.occlusion.value=gtao.gtaoMap;
+    configureShadows(gtao);
   }
   resize();
   plan.doors.forEach(d=>{
     d.value=0;d.goal=Number(d.opened);
   });
   plan.curtains.forEach(c=>{c.value=c.goal=0;});
+  curtainPairs=[0,2,4].map(i=>plan.curtains.slice(i,i+2));
   plan.lights.forEach((l,i)=>lamp(i,true));
   animate(1);orient();advance();
   draw();

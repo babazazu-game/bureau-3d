@@ -72,7 +72,8 @@ export async function surfaces(plan,advance){
   const common={
     floorMask:{value:null},occlusion:{value:null},viewport:{value:new T.Vector2()},day:{value:1},light:{value:1},bulbs:{value:plan.lights.map(()=>1)},
     positions:{value:plan.lights.map(l=>new T.Vector3((l.x-500)/plan.scale,l.z,(l.y-1174)/plan.scale))},
-    opened:{value:1},television:{value:0},scale:{value:plan.scale},
+    opened:{value:1}, // Compatibility with cached tour.js from the first release.
+    openings:{value:new T.Vector3(1,1,1)},television:{value:0},scale:{value:plan.scale},
   };
   const materials=new Map();
   function material(key,action){
@@ -99,13 +100,60 @@ export async function surfaces(plan,advance){
       fragmentShader:`
         varying vec3 P,N;
         varying vec2 coord;
-        uniform vec3 tint;
+        uniform vec3 tint,openings;
         uniform sampler2D albedo, floorMask, occlusion;
         uniform vec2 viewport;
-        uniform float day,light,power,television,opened,tiling,alpha,strength,scale;
+        uniform float day,light,power,television,tiling,alpha,strength,scale;
         uniform float bulbs[${plan.lights.length}];
         uniform vec3 positions[${plan.lights.length}];
-        float noise(vec2 p){return fract(sin(dot(p,vec2(27.1,91.3)))*43758.5);}
+        #ifdef VIEW_FINISH
+        // Project onto distant facades in world space. Opposite windows see
+        // different districts. The skyline stays distant when walking up.
+        float hash21(vec2 p){
+          vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));
+          a+=dot(a,a.yzx+33.33);
+          return fract((a.x+a.y)*a.z);
+        }
+        vec3 skyline(vec3 ray){
+          float side=sign(P.z);
+          vec2 slope=ray.xy/max(.08,abs(ray.z));
+          float lift=smoothstep(-.035,.36,slope.y);
+          vec3 skyDay=mix(vec3(1.14,1.07,.95),vec3(.54,.77,1.02),lift);
+          vec3 skyDusk=mix(vec3(.84,.47,.35),vec3(.08,.15,.34),sqrt(lift));
+          vec3 air=mix(skyDusk,skyDay,day);
+          vec3 city=air;
+          for(int layer=0;layer<3;layer++){
+            float l=float(layer);
+            float distanceZ=layer==0?620.:layer==1?266.:113.;
+            vec2 q=cameraPosition.xy+slope*(distanceZ-side*cameraPosition.z);
+            float block=34.+l*3.;
+            float id=floor(q.x/block);
+            vec2 seed=vec2(id,side*17.+l*7.);
+            float style=hash21(seed);
+            float x=mod(q.x,block)-block*.5;
+            float width=8.+8.*hash21(seed+4.);
+            float roof=(floor(7.+style*17.)*3.1-42.)-l*7.;
+            float y=q.y-roof;
+            float aa=max(.015,fwidth(q.y));
+            float edge=max(abs(x)-width,y);
+            edge=min(edge,max(abs(x+2.)-width*.42,y-2.));
+            float cover=1.-smoothstep(-aa,aa,edge);
+            vec2 grid=vec2(x/3.35,y/3.1);
+            vec2 cell=abs(fract(grid)-.5);
+            vec2 blur=min(vec2(.45),fwidth(grid)*.48);
+            vec2 pane=1.-smoothstep(vec2(.32,.33)-blur,vec2(.32,.33)+blur,cell);
+            float glass=pane.x*pane.y*step(y,-.35);
+            float shade=smoothstep(width*.48,width*.48+aa,x);
+            vec3 facade=mix(vec3(.81,.77,.70),vec3(.52,.59,.65),hash21(seed+3.));
+            facade=mix(facade,vec3(.28,.4,.51),glass*.8)*(1.-shade*.29);
+            float lamp=smoothstep(.62,.74,hash21(floor(grid)+seed*32.));
+            vec3 dusk=vec3(.065,.095,.17)+lamp*glass*vec3(1.24,.79,.36);
+            vec3 building=mix(dusk,facade,day);
+            city=mix(city,mix(building,air,.63-.23*l),cover);
+          }
+          return city;
+        }
+        #endif
         float band(float pos, float radius, float fade){
           return 1.-smoothstep(radius,radius+fade,abs(pos));
         }
@@ -138,16 +186,29 @@ export async function surfaces(plan,advance){
           #endif
           vec3 surface=tint*max(.25,1.+(grain-mean)*strength*2.1);
           vec3 sky=vec3(1.,.985,.957);
+          float opened=1.;
+          if(px.y<1174. && px.x>500.) opened=px.x<819.?openings.x:openings.y;
+          if(px.y>1668. && px.x>800.) opened=openings.z;
           float natural=(.50+.29*window+.115*pow(window,4.))*(.47+.53*opened);
           vec3 lit=mix(vec3(.16,.19,.27),sky*natural,day)*facing;
           vec3 warm=vec3(1.,.79,.56);
-          lit+=light*warm*(.13+.27*(1.-day))*(.8+.19*h);
+          lit+=light*warm*(.115+.19*(1.-day))*(.8+.19*h);
           for(int i=0;i<${plan.lights.length};i++){
             vec3 delta = positions[i]-P;
             float d=dot(delta,delta);
             lit+=warm*bulbs[i]*(.08+.54*max(0.,dot(normalize(delta),n)))/(1.+d*3.5);
           }
-          lit+=warm*light*pool(vec3(3.18,.18,-3.18),vec3(.54,.26,1.6))*.83;
+          // Four recessed downlights in the living room (arena.py).
+          if(px.x>500. && px.x<820. && px.y<1169.){
+            vec2 nearestSpot=(abs(px-vec2(665.5,878.))-vec2(72.5,115.))/scale;
+            float fall=max(.04,2.77-h);
+            float cone=dot(nearestSpot,nearestSpot)/(.07+fall*fall);
+            float beam=exp(-2.35*cone)*(.65+.35*max(0.,n.y));
+            lit+=vec3(1.,.84,.63)*light*beam*(.055+.27*(1.-day));
+          }
+          // Recessed strip below the floating cabinet, 1.98 m long.
+          float strip=step(px.x,819.)*band(px.y-891.,91.,24.)*exp(-abs(px.x-786.)*.039);
+          lit+=light*vec3(1.,.65,.32)*strip*(1.-smoothstep(.10,.29,h))*(.40+.40*(1.-day));
           lit+=warm*light*pool(vec3(-.89,1.5,-2.36),vec3(.68,.57,1.1))*.41;
           float contact=texture2D(floorMask,px/vec2(1200.,2100.)).r;
           float ao=mix(contact,1.,smoothstep(0.,.38,h));
@@ -158,7 +219,7 @@ export async function surfaces(plan,advance){
           lit+=vec3(.32,.265,.19)*sunPatch*day*opened*max(0.,n.y*.85+n.x*.42);
           vec3 col=surface*lit*ao;
           #if defined(SOFA_FINISH) || defined(CURTAIN_FINISH) || defined(RUG_FINISH) || defined(CREAM_FINISH)
-            float fuzz=pow(1.-abs(dot(eye,n)),3.);
+            float fuzz=pow(max(0.,1.-abs(dot(eye,n))),3.);
             col+=lit*.095*fuzz;
             col*=1.+.42*(grain-mean);
           #elif defined(STONE_FINISH) || defined(TILE_FINISH) || defined(WALNUT_FINISH) || defined(FLOOR_FINISH)
@@ -182,17 +243,10 @@ export async function surfaces(plan,advance){
             col*=.9+.17*n.z+.095*cos(px.x*.92);
           #endif
           #ifdef VIEW_FINISH
-            float horiz=clamp(h*.55-.1,0.,1.);
-            vec3 outside=mix(vec3(.99,.95,.86),vec3(.64,.81,.97),horiz);
-            float tower=floor((P.x+20.)*5.);
-            if(h<.68+noise(vec2(tower,1.))*.58){
-              outside=mix(vec3(.7,.72,.76),vec3(.95,.92,.87),noise(vec2(tower,2.)));
-              outside-=.06*step(.42,fract(P.x*18.))*step(.32,fract(h*16.));
-            }
-            col=mix(vec3(.08,.13,.24),outside*1.13,day);
+            col=skyline(-eye);
           #endif
           #ifdef VOILE_FINISH
-            col=mix(vec3(.38,.35,.32)*light,vec3(1.,.99,.96),day);
+            col=mix(vec3(.12,.14,.21)+vec3(.21,.15,.10)*light,vec3(.96,.96,.95),day);
           #endif
           #ifdef GLOW_FINISH
             col=mix(col,vec3(1.,.87,.66),power);
@@ -220,7 +274,6 @@ export async function surfaces(plan,advance){
             }
           #endif
           col=min(col,vec3(.78))+.22*(1.-exp(-max(vec3(0.),col-.78)*4.55));
-          col+=.014*(noise(gl_FragCoord.xy)-.5);
           gl_FragColor=vec4(col,alpha);
         }`
     });
