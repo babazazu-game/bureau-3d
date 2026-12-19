@@ -4,7 +4,7 @@ const palette = {
   welt:'c1ab93', caramel:'bb7549', moss:'6d7160', throw:'ab8368',
   olive:'647040',twig:'573b22',lime:'ede5d9', ceiling:'fff8f0', trim:'f8f1e6', oak:'c59970', floor:'d6af88',
   walnut:'865639', stone:'e3cbb2', tile:'d3c5b7', rug:'e9dcca', curtain:'a48b73',
-  bone:'dfd4c4', ink:'352c26', metal:'aaa49c', brass:'896039', sofa:'f3e7d5', cream:'fff5e5',
+  porthole:'23313b', bone:'dfd4c4', ink:'352c26', metal:'aaa49c', brass:'896039', sofa:'f3e7d5', cream:'fff5e5',
   paper:'faf6ef', taupe:'ad8d78', sand:'d6b898', clay:'b6734e', rose:'e29f95', sage:'9bb9ab',
   canvas:'f3e7d9', ceramic:'faf4ee', screen:'272425', tv:'282629', water:'9bc5cb', mirror:'bab9b2',
   view:'ffffff', glow:'ffdfad', led:'fff0cb', voile:'fff8e9', glass:'abc6ca'
@@ -63,16 +63,18 @@ function contactMap(plan,model){
 
 // The atlas stores 64 horizontal slices in an 8 x 8 grid. Convert once to
 // a single-channel, linearly filtered WebGL2 volume (4.06 MiB on the GPU).
-async function loadVolume(){
-  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261219h');
-  const w=208,h=320;
-  if(image.width!==8*w||image.height!==8*h)throw Error('Размер карты затенения');
+async function loadVolume(maxSize){
+  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261219i');
+  // Some mobile GPUs cap all three axes at 256. Resample only Z. Each
+  // source row of tiles maps to an integral number of destination rows.
+  const w=208,h=Math.min(320,maxSize);
+  if(image.width!==8*w||image.height!==8*320)throw Error('Размер карты затенения');
   const canvas=document.createElement('canvas');
   canvas.width=image.width;
-  canvas.height=image.height;
+  canvas.height=8*h;
   const ctx=canvas.getContext('2d');
-  ctx.drawImage(image,0,0);
-  const rgba=ctx.getImageData(0,0,image.width,image.height).data;
+  ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
   const data=new Uint8Array(w*h*64);
   let dst=0;
   for(let layer=0;layer<64;layer++){
@@ -89,10 +91,10 @@ async function loadVolume(){
   return texture;
 }
 
-export async function surfaces(plan,advance){
+export async function surfaces(plan,advance,maxSize=320){
   const textures={};
   // A missing optional bake keeps the screen-space and floor shadows.
-  const volume=loadVolume().catch(error=>{
+  const volume=loadVolume(maxSize).catch(error=>{
     console.warn('Карта затенения недоступна',error);
     return null;
   });
@@ -513,6 +515,35 @@ export async function surfaces(plan,advance){
           #endif
           #ifdef METAL_FINISH
             col+=vec3(.36,.35,.32)*pow(abs(dot(n,normalize(eye+vec3(-.37,.8,.37)))),10.)*(.2+.4*light+.4*day);
+          #endif
+          #ifdef PORTHOLE_FINISH
+            // Smoked glass, inner drum, rubber seal and a curved strip highlight.
+            vec2 q=vec2((px.x-963.)/13.8,(h-.419)*scale/13.8);
+            float radius=length(q);
+            vec2 drum=q+eye.xy*.16;
+            float ring=length(drum);
+            float collar=band(ring-.77,.038,.075);
+            float trim=band(radius-.94,.018,.055);
+            vec2 grid=fract(drum*12.)-.5;
+            float holes=smoothstep(.10,.24,length(grid));
+            float sheenBand=band(q.y+.32*q.x-.40-.15*eye.y,.12,.09)*band(q.x+.24,.35,.22);
+            vec3 smoked=vec3(.10,.127,.15)+vec3(.21,.235,.26)*collar;
+            smoked+=.055*holes*(1.-smoothstep(.4,.68,ring));
+            smoked+=vec3(.29,.31,.32)*trim+vec3(.32,.29,.25)*sheenBand;
+            col=smoked*lit;
+          #endif
+          #if defined(TILE_FINISH) || defined(LIME_FINISH)
+            // Match joints across adjacent wet-room walls with a shared origin.
+            if(px.x>934. && ((px.y>1178. && px.y<1331.)||(px.y>1401. && px.y<1618.))){
+              float y0=px.y<1360.?1179.:1402.;
+              vec2 uv=(px-vec2(935.,y0))/scale;
+              if(abs(n.y)<.5)uv=vec2(abs(n.x)>.5?uv.y:uv.x,h);
+              vec2 size=abs(n.y)<.5?vec2(1.2,.6):vec2(.6);
+              vec2 dist=abs(fract(uv/size+.5)-.5)*size;
+              vec2 aa=max(fwidth(uv),vec2(.0002));
+              vec2 seam=(1.-smoothstep(vec2(.00065),.00095+aa*.55,dist))*min(vec2(1.),.002/aa);
+              col*=1.-.21*max(seam.x,seam.y);
+            }
           #endif
           #ifdef CERAMIC_FINISH
             vec3 gloss=normalize(eye+normalize(vec3(.24,1.,.39)));

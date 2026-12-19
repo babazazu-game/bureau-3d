@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js?v=20261219h';
+import {surfaces} from './finish.js?v=20261219i';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -757,7 +757,12 @@ async function run(){
   plan=await response.json();
   advance();
   obstacles=[...plan.walls,...plan.furniture];
-  const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb?v=20261219e'),surfaces(plan,advance)]);
+  const context=renderer.getContext();
+  const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
+  const [gltf,colors]=await Promise.all([
+    new GLTFLoader().loadAsync('arena.glb?v=20261219i'),
+    surfaces(plan,advance,maxSize)
+  ]);
   model=gltf.scene;
   shared=colors.common;
   setupPanels();
