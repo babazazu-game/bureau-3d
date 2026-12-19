@@ -12,7 +12,7 @@ const palette = {
 const finishes = {
   throw:['rough_linen',1.2,.85], moss:['rough_linen',1.8,.81], caramel:['rough_linen',1.65,.72],
   floor:['laminate_floor_02',.42,.48], oak:['natural_walnut_veneer',.63,.42],
-  walnut:['natural_walnut_veneer',.41,.74], stone:['marble_01',.68,.45], tile:['marble_01',.46,.2],
+  walnut:['natural_walnut_veneer',.41,.74], stone:['marble_01',.48,.36], tile:['marble_01',.46,.2],
   lime:['white_stucco',1,.15], rug:['rough_linen',1.35,.88], sofa:['rough_linen',1.9,.72],
   curtain:['rough_linen',2,.23], canvas:['rough_linen',1.7,.34], rose:['rough_linen',1.55,.52],
   sage:['rough_linen',1.55,.52], taupe:['rough_linen',1.35,.51], cream:['rough_linen',2,.29]
@@ -64,7 +64,7 @@ function contactMap(plan,model){
 // The atlas stores 64 horizontal slices in an 8 x 8 grid. Convert once to
 // a single-channel, linearly filtered WebGL2 volume (4.06 MiB on the GPU).
 async function loadVolume(maxSize){
-  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261219i');
+  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261220b');
   // Some mobile GPUs cap all three axes at 256. Resample only Z. Each
   // source row of tiles maps to an integral number of destination rows.
   const w=208,h=Math.min(320,maxSize);
@@ -113,6 +113,7 @@ export async function surfaces(plan,advance,maxSize=320){
   clearTimeout(timer);
   const common={
     baked:{value:baked},
+    wetDoors:{value:new T.Vector2()},
     dynamicEdges:{value:[...plan.doors,...plan.curtains].map(()=>new T.Vector4())},
     reflected:{value:null},panelCenter:{value:new T.Vector3()},
     panelSize:{value:new T.Vector2()},panelRight:{value:new T.Vector3()},
@@ -124,13 +125,14 @@ export async function surfaces(plan,advance,maxSize=320){
   const materials=new Map();
   function material(key,action){
     const lampIndex=action.startsWith('lamp')?Number(action.slice(4)):-1;
-    const name=key+'-'+lampIndex;
+    const door=key==='oak'&&action.startsWith('door');
+    const name=key+'-'+lampIndex+(door?'-door':'');
     if(materials.has(name)) return materials.get(name);
     const [texture,repeat,strength]=finishes[key]||['white_stucco',1,0];
     const tint=new T.Color('#'+palette[key]).convertLinearToSRGB();
     const alpha=key==='voile'?.29:key==='glass'?.22:1;
     const m=new T.ShaderMaterial({
-      defines:{...(baked?{STATIC_VOLUME:1}:{}),[key.toUpperCase()+'_FINISH']:1},
+      defines:{...(door?{VENEER_DOOR:1}:{}),...(baked?{STATIC_VOLUME:1}:{}),[key.toUpperCase()+'_FINISH']:1},
       uniforms:{...common,albedo:{value:textures[texture]},tint:{value:tint},alpha:{value:alpha},
         tiling:{value:repeat},strength:{value:strength},power:{value:1}},
       side:['throw','cream','curtain','voile','olive'].includes(key)?T.DoubleSide:T.FrontSide,
@@ -149,6 +151,7 @@ export async function surfaces(plan,advance,maxSize=320){
         varying vec3 P,N;
         varying vec2 coord;
         uniform vec3 tint,openings;
+        uniform vec2 wetDoors;
         #ifdef STATIC_VOLUME
           uniform highp sampler3D baked;
           #if defined(FLOOR_FINISH) || defined(TILE_FINISH) || defined(RUG_FINISH)
@@ -326,6 +329,17 @@ export async function surfaces(plan,advance,maxSize=320){
           #ifdef WALNUT_FINISH
             st=vec2(st.y*.6,st.x*1.8);
           #endif
+          #if defined(OAK_FINISH) && !defined(VENEER_DOOR)
+            // Match the upright stiles to the doors; retain horizontal drawers.
+            if(px.x>921. && px.x<937. && h<2.215 && abs(n.y)<.6 &&
+               (px.y>1189. && px.y<1275. || px.y>1453. && px.y<1539.)){
+              st=vec2(st.y*.68,st.x*1.62);
+            }
+          #endif
+          #ifdef VENEER_DOOR
+            // Use mesh UVs so vertical veneer follows each swinging leaf.
+            st=vec2(st.y*.68,st.x*1.62);
+          #endif
           vec3 tex=texture2D(albedo,st).rgb;
           float grain=dot(tex,vec3(.3,.55,.15));
           float mean=.62;
@@ -336,7 +350,14 @@ export async function surfaces(plan,advance,maxSize=320){
           #elif defined(FLOOR_FINISH)
             mean=.52;
           #endif
+          #ifdef VENEER_DOOR
+            grain=mix(mean,grain,.69);
+          #endif
           vec3 surface=tint*max(.25,1.+(grain-mean)*strength*2.1);
+          #ifdef STONE_FINISH
+            // A filled, honed cut. Darker mineral bands are slightly warmer.
+            surface*=vec3(1.,.995,.99)+vec3(.01,.06,.13)*(grain-mean);
+          #endif
           vec3 sky=vec3(1.,.985,.957);
           float opened=1.;
           if(px.y<1174. && px.x>500.) opened=px.x<819.?openings.x:openings.y;
@@ -373,13 +394,43 @@ export async function surfaces(plan,advance,maxSize=320){
             float dy=abs(abs(px.y-1472.)-11.);
             lit+=light*vec3(1.,.77,.46)*.69*exp(-.12*dy)*band(h-1.53,.40,.34);
           }
-          // Soft light from the mirrors and the overhead wet-room fixtures.
-          if(px.x>935. && (px.y>1179. && px.y<1330. || px.y>1402. && px.y<1617.)){
-            float offsetY=px.y-(px.y<1330.?1220.:1512.);
-            float wallDistance=abs(px.x-1082.);
-            vec3 offset=vec3(wallDistance*.022,offsetY*.019,(h-1.54)*1.5);
-            float halo=exp(-wallDistance*.095)*band(offsetY,30.,24.)*band(h-1.61,.51,.25);
-            lit+=light*vec3(1.,.89,.75)*(.105+.30/(1.+dot(offset,offset))+.49*halo);
+          // Keep thresholds inside the partitions. A test exactly at x=935
+          // flickers between two light levels on the interpolated wall face.
+          bool bath=px.y>1400.;
+          bool wet=px.x>928. && ((px.y>1177. && px.y<1332.)||(px.y>1400. && px.y<1619.));
+          #ifdef VENEER_DOOR
+            // An opening leaf crosses the room boundary; blend its two light levels.
+            vec3 hallLit=lit;
+          #endif
+          float pendant=bath?bulbs[10]:bulbs[9];
+          vec3 toLamp=(bath?positions[10]:positions[9])-P;
+          vec3 toMirror=vec3((1082.-px.x)/scale,1.615-h,((bath?1512.:1220.)-px.y)/scale);
+          float mirrorHalf=(bath?33.5:20.5)/scale;
+          if(wet){
+            // These rooms have no exterior windows. Separate the mirror LED,
+            // pendant and corridor so each can illuminate the room alone.
+            float gap=bath?wetDoors.y:wetDoors.x;
+            vec3 portal=vec3((935.-px.x)/scale,1.22-h,((bath?1496.:1232.)-px.y)/scale);
+            float spread=1./(1.+dot(portal,portal)*.56);
+            float entry=.13+gap*spread*(.28+.46*max(0.,dot(n,normalize(portal))));
+            lit=mix(vec3(.095,.115,.172),vec3(.279,.294,.32),day)*facing;
+            lit+=mix(warm*light*.68,vec3(.64,.68,.73)+warm*.13*light,day)*entry;
+            float d2=dot(toLamp,toLamp);
+            float facingLamp=max(0.,dot(n,normalize(toLamp)));
+            lit+=vec3(1.,.845,.675)*pendant*(.145+.66*(.24+.76*facingLamp)/(1.+d2*.72));
+            vec2 edge=abs(toMirror.zy)-vec2(mirrorHalf,.515);
+            float border=length(max(edge,0.))+min(0.,max(edge.x,edge.y));
+            float halo=exp(-6.5*abs(border)-9.*abs(toMirror.x));
+            float source=max(0.,dot(n,normalize(toMirror)));
+            lit+=vec3(1.,.894,.77)*light*(.075+.78*halo+
+              (.13+.41*source)/(1.+1.65*dot(toMirror,toMirror)));
+          }
+          #ifdef VENEER_DOOR
+            lit=mix(hallLit,lit,smoothstep(928.,932.,px.x));
+          #endif
+          if(px.x>828. && px.x<900. && px.y>720. && px.y<1040.){
+            vec2 edge=vec2(px.x-831.74,abs(px.y-880.)-78.4);
+            lit+=vec3(1.,.74,.46)*light*.48*exp(-.111*length(edge))*band(h-1.425,.905,.23);
           }
           // Four recessed downlights in the living room (arena.py).
           if(px.x>500. && px.x<820. && px.y<1169.){
@@ -419,7 +470,7 @@ export async function surfaces(plan,advance,maxSize=320){
             float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.);
             float reflectedPane=shape.x*shape.y*smoothstep(.0,.18,ray.z*sign(toPane.z));
             col+=vec3(.86,.93,1.)*(.085+.21*fresnel)*reflectedPane*opened*day*window;
-            col+=sky*pow(max(dot(halfVector,n),0.),24.)*.095*day*opened;
+            col+=sky*pow(max(dot(halfVector,n),0.),24.)*.095*day*opened*(wet?0.:1.);
           #endif
           #ifdef CANVAS_FINISH
             // Original landscape prints. Use wall coordinates in metres,
@@ -486,7 +537,7 @@ export async function surfaces(plan,advance,maxSize=320){
             col*=.76+.24*smoothstep(0.,31.,edge+abs(n.z)*50.);
           #endif
           #ifdef CEILING_FINISH
-            col=surface*mix(vec3(.12,.15,.21),vec3(.54+.20*window)*(.72+.28*opened),day)+warm*.19*light+vec3(.10,.13,.18)*exposure;
+            if(!wet)col=surface*mix(vec3(.12,.15,.21),vec3(.54+.20*window)*(.72+.28*opened),day)+warm*.19*light+vec3(.10,.13,.18)*exposure;
           #endif
           #ifdef CURTAIN_FINISH
             float wave=.53+.43*abs(n.z)+n.x*.085;
@@ -511,10 +562,39 @@ export async function surfaces(plan,advance,maxSize=320){
             if(panelSize.x>0. && length(local)<1. && abs(dot(n,panelRight))<.3 && abs(n.y)<.3){
               vec2 uv=.5+vec2(dot(local,panelRight),local.y)/panelSize;
               col=texture2D(reflected,uv).rgb*vec3(.92,.95,.96)+lit*.045;
-            }else col+=vec3(.23)*max(0.,eye.x*.46+eye.z*.55+.5);
+            }else col+=lit*.23*max(0.,eye.x*.46+eye.z*.55+.5);
           #endif
-          #ifdef METAL_FINISH
-            col+=vec3(.36,.35,.32)*pow(abs(dot(n,normalize(eye+vec3(-.37,.8,.37)))),10.)*(.2+.4*light+.4*day);
+          #if defined(BRASS_FINISH) || defined(METAL_FINISH) || defined(CERAMIC_FINISH) || defined(STONE_FINISH) || defined(TILE_FINISH) || defined(LIME_FINISH)
+            #ifdef BRASS_FINISH
+              vec3 spec=vec3(.66,.46,.22);
+            #elif defined(METAL_FINISH)
+              vec3 spec=vec3(.54,.52,.49);
+            #elif defined(CERAMIC_FINISH)
+              vec3 spec=vec3(.31,.29,.265);
+            #else
+              vec3 spec=vec3(.084,.074,.065);
+            #endif
+            if(wet){
+              vec3 bounce=reflect(-eye,n);
+              float glossPower=76.;
+              #if defined(TILE_FINISH) || defined(LIME_FINISH) || defined(STONE_FINISH)
+                glossPower=16.;
+              #endif
+              float bulb=pow(max(0.,dot(bounce,normalize(toLamp))),glossPower);
+              float travel=toMirror.x/max(.02,bounce.x);
+              vec2 hitEdge=abs(bounce.zy*travel-toMirror.zy)-vec2(mirrorHalf,.515);
+              float blur=.025+.095*abs(travel);
+              float frame=length(max(hitEdge,0.))+min(0.,max(hitEdge.x,hitEdge.y));
+              float ribbon=exp(-abs(frame)/blur)*smoothstep(.0,.24,bounce.x);
+              col+=spec*(pendant*bulb+light*ribbon*.73);
+              #if defined(BRASS_FINISH) || defined(METAL_FINISH)
+                col+=spec*lit*(.21+.36*smoothstep(.22,.38,bounce.y)-.19*band(bounce.y+.1,.09,.08));
+              #endif
+            }else{
+              #if defined(BRASS_FINISH) || defined(METAL_FINISH)
+                col+=spec*min(lit,vec3(1.))*pow(max(0.,dot(n,normalize(eye+vec3(.45,.73,-.51)))),16.);
+              #endif
+            }
           #endif
           #ifdef PORTHOLE_FINISH
             // Smoked glass, inner drum, rubber seal and a curved strip highlight.
@@ -534,7 +614,7 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           #if defined(TILE_FINISH) || defined(LIME_FINISH)
             // Match joints across adjacent wet-room walls with a shared origin.
-            if(px.x>934. && ((px.y>1178. && px.y<1331.)||(px.y>1401. && px.y<1618.))){
+            if(wet && px.x>934.){
               float y0=px.y<1360.?1179.:1402.;
               vec2 uv=(px-vec2(935.,y0))/scale;
               if(abs(n.y)<.5)uv=vec2(abs(n.x)>.5?uv.y:uv.x,h);
@@ -547,7 +627,7 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           #ifdef CERAMIC_FINISH
             vec3 gloss=normalize(eye+normalize(vec3(.24,1.,.39)));
-            col+=lit*(.16*pow(max(0.,dot(gloss,n)),42.)+.05*pow(1.-min(1.,abs(dot(eye,n))),4.));
+            col+=lit*((wet?0.:.16)*pow(max(0.,dot(gloss,n)),42.)+.05*pow(1.-min(1.,abs(dot(eye,n))),4.));
           #endif
           #ifdef TV_FINISH
             if(panelSize.x>1. && abs(n.x)>.95){
@@ -560,9 +640,6 @@ export async function surfaces(plan,advance,maxSize=320){
             if(h<1.27+.12*sin(P.z*4.)) picture=vec3(.26,.25,.36);
             if(h<1.09+.08*sin(P.z*6.)) picture=vec3(.09,.16,.23);
             col=mix(col,picture,television);
-          #endif
-          #ifdef BRASS_FINISH
-            col+=vec3(.49,.35,.19)*pow(abs(dot(n,normalize(eye+vec3(.5,.5,-.6)))),16.);
           #endif
           #if !defined(GLOW_FINISH) && !defined(LED_FINISH) && !defined(VIEW_FINISH) && !defined(GLASS_FINISH) && !defined(VOILE_FINISH)
             // Sample on the exposed side of the surface. Subtract the
@@ -601,5 +678,21 @@ export async function surfaces(plan,advance,maxSize=320){
     materials.set(name,m);
     return m;
   }
-  return {material,common,contactMap};
+  // The first frame uses the existing tile texture. Request the finer cut
+  // after boot, and leave the tour usable on a slow or broken connection.
+  async function loadStone(){
+    try{
+      const map=await loader.loadAsync('./travertine.jpg');
+      map.wrapS=map.wrapT=T.RepeatWrapping;
+      map.anisotropy=4;
+      for(const m of materials.values()){
+        if(m.defines.STONE_FINISH)m.uniforms.albedo.value=map;
+      }
+      return true;
+    }catch(error){
+      console.warn('Оставлена базовая фактура камня',error);
+      return false;
+    }
+  }
+  return {material,common,contactMap,loadStone};
 }

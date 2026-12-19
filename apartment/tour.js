@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
-import {surfaces} from './finish.js?v=20261219i';
+import {surfaces} from './finish.js?v=20261220b';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -218,7 +218,14 @@ function doorEdge(d,amount){
 function touchesDoor(x,y,d,amount){
   const [vx,vy]=doorEdge(d,amount);
   const f=T.MathUtils.clamp(((x-d.x)*vx+(y-d.y)*vy)/(vx*vx+vy*vy),0,1);
-  return Math.hypot(x-d.x-vx*f,y-d.y-vy*f)<radius+1.6;
+  if(Math.hypot(x-d.x-vx*f,y-d.y-vy*f)<radius+1.7)return true;
+  // Both handles protrude beyond the leaf. Project the player's centre
+  // into the door's local frame so the grip follows the animated swing.
+  const span=Math.hypot(vx,vy);
+  const along=((x-d.x)*vx+(y-d.y)*vy)/span;
+  const across=Math.abs((y-d.y)*vx-(x-d.x)*vy)/span;
+  return Math.hypot(Math.max(span-18.08-along,along-span+6.88,0),
+                    Math.max(across-7.36,0))<radius;
 }
 function blocked(x,y){
   if(plan.doors.some(d=>touchesDoor(x,y,d,d.value)))return true;
@@ -270,6 +277,8 @@ function animate(dt){
   if(shadowsDirty){
     // The bake excludes moving panels. Their soft floor contacts follow the
     // exact segments used for collisions and the animated fabric widths.
+    // Door leaves 5 and 6 open into the corridor, admitting borrowed light.
+    shared.wetDoors.value.set(plan.doors[5].value,plan.doors[6].value);
     const edges=shared.dynamicEdges.value;
     plan.doors.forEach((d,i)=>edges[i].set(d.x,d.y,...doorEdge(d,d.value)));
     plan.curtains.forEach((c,i)=>{
@@ -759,7 +768,7 @@ async function run(){
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
   const [gltf,colors]=await Promise.all([
-    new GLTFLoader().loadAsync('arena.glb?v=20261219i'),
+    new GLTFLoader().loadAsync('arena.glb?v=20261220b'),
     surfaces(plan,advance,maxSize)
   ]);
   model=gltf.scene;
@@ -802,6 +811,12 @@ async function run(){
   $('boot').hidden=true;
   ready=true;
   wake();
+  colors.loadStone().then(changed=>{
+    if(changed){
+      lastPanel=null;
+      repaint();
+    }
+  });
 }
 run().catch(err=>{
   console.error(err);
