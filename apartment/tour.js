@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js?v=20261219g';
+import {surfaces} from './finish.js?v=20261219h';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -267,6 +267,16 @@ function animate(dt){
       obj.scale.x=sx;
       obj.position.x=(c.x-500)/plan.scale*(1-sx);
     }
+  }
+  if(shadowsDirty){
+    // The bake excludes moving panels. Their soft floor contacts follow the
+    // exact segments used for collisions and the animated fabric widths.
+    const edges=shared.dynamicEdges.value;
+    plan.doors.forEach((d,i)=>edges[i].set(d.x,d.y,...doorEdge(d,d.value)));
+    plan.curtains.forEach((c,i)=>{
+      const width=46.9+(c.width-46.9)*c.value;
+      edges[plan.doors.length+i].set(c.x,c.y,-c.sign*width,0);
+    });
   }
   const end=Number(day);
   if(shared.day.value!==end){
@@ -761,7 +771,9 @@ async function run(){
   });
   scene.add(model);
   shared.floorMask.value=colors.contactMap(plan,model);
-  if(renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')){
+  // Only the fallback needs a normal pass, GTAO and two denoising passes.
+  if(!shared.baked.value&&(renderer.extensions.has('EXT_color_buffer_float')||
+     renderer.extensions.has('EXT_color_buffer_half_float'))){
     gtao=new GTAOPass(scene,camera,1,1);
     gtao.output=GTAOPass.OUTPUT.Off;
     gtao.updateGtaoMaterial({radius:.38,thickness:.65,distanceExponent:1.55,samples:9});

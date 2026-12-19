@@ -61,8 +61,41 @@ function contactMap(plan,model){
   return map;
 }
 
+// The atlas stores 64 horizontal slices in an 8 x 8 grid. Convert once to
+// a single-channel, linearly filtered WebGL2 volume (4.06 MiB on the GPU).
+async function loadVolume(){
+  const image=await new T.ImageLoader().loadAsync('./occlusion.png?v=20261219h');
+  const w=208,h=320;
+  if(image.width!==8*w||image.height!==8*h)throw Error('Размер карты затенения');
+  const canvas=document.createElement('canvas');
+  canvas.width=image.width;
+  canvas.height=image.height;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(image,0,0);
+  const rgba=ctx.getImageData(0,0,image.width,image.height).data;
+  const data=new Uint8Array(w*h*64);
+  let dst=0;
+  for(let layer=0;layer<64;layer++){
+    for(let z=0;z<h;z++){
+      let src=4*((Math.floor(layer/8)*h+z)*8*w+(layer%8)*w);
+      for(let x=0;x<w;x++,src+=4)data[dst++]=rgba[src];
+    }
+  }
+  canvas.width=canvas.height=0;
+  const texture=new T.Data3DTexture(data,w,h,64);
+  texture.format=T.RedFormat;
+  texture.minFilter=texture.magFilter=T.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
+}
+
 export async function surfaces(plan,advance){
   const textures={};
+  // A missing optional bake keeps the screen-space and floor shadows.
+  const volume=loadVolume().catch(error=>{
+    console.warn('Карта затенения недоступна',error);
+    return null;
+  });
   const loader=new T.TextureLoader();
   await Promise.all([...new Set(Object.values(finishes).map(v=>v[0]))].map(async key=>{
     const map=await loader.loadAsync('./'+key+'.jpg');
@@ -71,7 +104,14 @@ export async function surfaces(plan,advance){
     textures[key]=map;
     advance();
   }));
+  // Do not hold the tour indefinitely on an unavailable optional file.
+  let timer;
+  const grace=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),3000);});
+  const baked=await Promise.race([volume,grace]);
+  clearTimeout(timer);
   const common={
+    baked:{value:baked},
+    dynamicEdges:{value:[...plan.doors,...plan.curtains].map(()=>new T.Vector4())},
     reflected:{value:null},panelCenter:{value:new T.Vector3()},
     panelSize:{value:new T.Vector2()},panelRight:{value:new T.Vector3()},
     floorMask:{value:null},occlusion:{value:null},viewport:{value:new T.Vector2()},day:{value:1},light:{value:1},bulbs:{value:plan.lights.map(()=>1)},
@@ -88,7 +128,7 @@ export async function surfaces(plan,advance){
     const tint=new T.Color('#'+palette[key]).convertLinearToSRGB();
     const alpha=key==='voile'?.29:key==='glass'?.22:1;
     const m=new T.ShaderMaterial({
-      defines:{[key.toUpperCase()+'_FINISH']:1},
+      defines:{...(baked?{STATIC_VOLUME:1}:{}),[key.toUpperCase()+'_FINISH']:1},
       uniforms:{...common,albedo:{value:textures[texture]},tint:{value:tint},alpha:{value:alpha},
         tiling:{value:repeat},strength:{value:strength},power:{value:1}},
       side:['throw','cream','curtain','voile','olive'].includes(key)?T.DoubleSide:T.FrontSide,
@@ -107,6 +147,12 @@ export async function surfaces(plan,advance){
         varying vec3 P,N;
         varying vec2 coord;
         uniform vec3 tint,openings;
+        #ifdef STATIC_VOLUME
+          uniform highp sampler3D baked;
+          #if defined(FLOOR_FINISH) || defined(TILE_FINISH) || defined(RUG_FINISH)
+            uniform vec4 dynamicEdges[${plan.doors.length+plan.curtains.length}];
+          #endif
+        #endif
         #if defined(MIRROR_FINISH) || defined(TV_FINISH)
           uniform sampler2D reflected;
           uniform vec3 panelCenter,panelRight;
@@ -346,6 +392,9 @@ export async function surfaces(plan,advance){
           lit+=light*vec3(1.,.65,.32)*strip*(1.-smoothstep(.10,.29,h))*(.40+.40*(1.-day));
           lit+=warm*light*pool(vec3(-.89,1.5,-2.36),vec3(.68,.57,1.1))*(.41-.15*day);
           float contact=texture2D(floorMask,px/vec2(1200.,2100.)).r;
+          #ifdef STATIC_VOLUME
+            contact=mix(contact,1.,.46);
+          #endif
           float ao=mix(contact,1.,smoothstep(0.,.38,h));
           ao*=.81+.19*smoothstep(.0,.3,2.81-h+max(0.,-n.y));
           float sunX=px.x+(px.y-675.)*.49+h*30.;
@@ -485,10 +534,30 @@ export async function surfaces(plan,advance){
             col+=vec3(.49,.35,.19)*pow(abs(dot(n,normalize(eye+vec3(.5,.5,-.6)))),16.);
           #endif
           #if !defined(GLOW_FINISH) && !defined(LED_FINISH) && !defined(VIEW_FINISH) && !defined(GLASS_FINISH) && !defined(VOILE_FINISH)
-            if(viewport.x>0.){
-              float visibility=texture2D(occlusion,gl_FragCoord.xy/viewport).r;
-              col*=mix(1.,clamp(visibility,0.,1.),.56);
-            }
+            // Sample on the exposed side of the surface. Subtract the
+            // contribution of a lone plane at the same distance.
+            #ifdef STATIC_VOLUME
+              vec3 probe=(P+n*.075-vec3(-3.3,-.2,-6.1))/vec3(10.4,3.2,16.);
+              float density=texture(baked,probe.xzy).r;
+              col*=1.-.38*smoothstep(.29,.77,density);
+              #if defined(FLOOR_FINISH) || defined(TILE_FINISH) || defined(RUG_FINISH)
+                if(h<.06 && n.y>.8){
+                  float nearest=400.;
+                  for(int i=0;i<${plan.doors.length+plan.curtains.length};i++){
+                    vec4 e=dynamicEdges[i];
+                    vec2 d=px-e.xy;
+                    d-=e.zw*clamp(dot(d,e.zw)/dot(e.zw,e.zw),0.,1.);
+                    nearest=min(nearest,dot(d,d));
+                  }
+                  col*=1.-.24*exp(-nearest*.022)-.115*exp(-nearest*.006);
+                }
+              #endif
+            #else
+              if(viewport.x>0.){
+                float visibility=texture2D(occlusion,gl_FragCoord.xy/viewport).r;
+                col*=mix(1.,clamp(visibility,0.,1.),.56);
+              }
+            #endif
           #endif
           col=min(col,vec3(.78))+.22*(1.-exp(-max(vec3(0.),col-.78)*4.55));
           #ifdef VOILE_FINISH
