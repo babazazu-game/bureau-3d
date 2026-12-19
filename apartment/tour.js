@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
 import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
-import {surfaces} from './finish.js?v=20261219d';
+import {surfaces} from './finish.js?v=20261219e';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -28,15 +28,15 @@ for(const el of document.querySelectorAll('[data-icon]')){
 
 const rooms=[
   ['Гостиная','18,49',678,1140,0,[500,665,819,1175]],
-  ['Кухня','13,64',427,1150,.23,[236,793,500,1280]],
+  ['Кухня','13,64',434,1175,.48,[236,793,500,1280]],
   ['Спальня','16,12',1016,1076,.61,[819,665,1100,1175]],
   ['Детская','12,18',945,1706,-3.13,[800,1668,1100,2015]],
-  ['Холл','8,08',450,1358,-1.06,[401,1175,810,1440]],
+  ['Холл','8,08',470,1311,-2.58,[401,1175,810,1440]],
   ['Коридор','6,76',867,1616,0,[810,1175,930,1668]],
-  ['Гардеробная','2,16',691,1378,-.75,[660,1290,810,1435]],
+  ['Гардеробная','2,16',720,1401,-.19,[660,1290,810,1435]],
   ['Ванная','4,00',964,1487,-1.86,[930,1397,1100,1623]],
   ['Санузел','2,84',959,1210,-1.94,[930,1175,1100,1336]],
-  ['Лоджия','2,72',388,741,-.55,[240,666,500,793]]
+  ['Лоджия','2,72',309,751,-1.29,[240,666,500,793]]
 ];
 const canvas=$('scene'),modal=$('modal'),content=$('content');
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,1,.025,50);
@@ -192,6 +192,7 @@ function touchesDoor(x,y,d,amount){
 }
 function blocked(x,y){
   if(plan.doors.some(d=>touchesDoor(x,y,d,d.value)))return true;
+  if((plan.circles||[]).some(([cx,cy,r])=>Math.hypot(x-cx,y-cy)<r+radius))return true;
   return obstacles.some(([l,t,r,b])=>{
     const dx=Math.max(l-x,0,x-r),dy=Math.max(t-y,0,y-b);
     return dx*dx+dy*dy<radius*radius;
@@ -449,6 +450,9 @@ $('plan').onclick=()=>{
   }
   ctx.fillStyle='#cfc2b1';
   for(const [l,t,r,b] of plan.furniture)ctx.fillRect(l,t,r-l,b-t);
+  for(const [x,y,r] of plan.circles||[]){
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+  }
   ctx.fillStyle='#504339';
   for(const [l,t,r,b] of plan.walls)ctx.fillRect(l,t,r-l,b-t);
   ctx.textAlign='center';ctx.font='bold 29px Arial';
@@ -565,8 +569,9 @@ const eyeOffset=new T.Vector3();
 let panels,reflection,lastPanel,lastLight;
 function setupPanels(){
   panels=new Map();
-  // Coordinates are the visible faces of the three panels in arena.py.
+  // Coordinates are the visible faces of the reflective panels in arena.py.
   for(const [room,x,y,h,w,height,side] of [
+    [0,802.85,890,1.32,132,.80,true],
     [4,540,1419.25,1.635,78,1.47,false],
     [7,1081.6,1512,1.615,67,1.03,true],
     [8,1081.6,1220,1.615,41,1.03,true]
@@ -583,7 +588,8 @@ function reflectRoom(moved){
   const panel=!overhead&&panels.get(currentRoom());
   shared.reflected.value=null;
   shared.panelSize.value.set(0,0);
-  if(!panel){lastPanel=null;return;}
+  const screen=panel===panels.get(rooms[0]);
+  if(!panel||(screen&&(shared.television.value||profile===0))){lastPanel=null;return;}
   const {p,right,normal,width,height,bounds,side}=panel;
   mirrorFrustum.setFromProjectionMatrix(clipMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   eyeOffset.subVectors(camera.position,p);
@@ -593,7 +599,7 @@ function reflectRoom(moved){
     shared.television.value].join('/');
   if(!reflection)reflection=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
   if(moved||panel!==lastPanel||lastLight!==lightKey){
-    const resolution=[224,352,512][profile];
+    const resolution=screen?144:[224,352,512][profile];
     reflection.setSize(Math.round(resolution*width/height),resolution);
     mirrorCamera.position.copy(camera.position).addScaledVector(normal,-2*distance);
     mirrorCamera.rotation.set(0,side?Math.PI/2:0,0);
@@ -678,12 +684,12 @@ async function run(){
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json?v=20261219c');
+  const response=await fetch('plan.json?v=20261219e');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
   obstacles=[...plan.walls,...plan.furniture];
-  const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb?v=20261219c'),surfaces(plan,advance)]);
+  const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb?v=20261219e'),surfaces(plan,advance)]);
   model=gltf.scene;
   shared=colors.common;
   setupPanels();

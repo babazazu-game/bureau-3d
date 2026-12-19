@@ -1,6 +1,7 @@
 import * as T from 'three';
 
 const palette = {
+  welt:'c1ab93', caramel:'bb7549', moss:'6d7160', throw:'ab8368',
   olive:'647040',twig:'573b22',lime:'ede5d9', ceiling:'fff8f0', trim:'f8f1e6', oak:'c59970', floor:'d6af88',
   walnut:'865639', stone:'e3cbb2', tile:'d3c5b7', rug:'e9dcca', curtain:'a48b73',
   bone:'dfd4c4', ink:'352c26', metal:'aaa49c', brass:'896039', sofa:'f3e7d5', cream:'fff5e5',
@@ -9,11 +10,12 @@ const palette = {
   view:'ffffff', glow:'ffdfad', led:'fff0cb', voile:'fff8e9', glass:'abc6ca'
 };
 const finishes = {
+  throw:['rough_linen',1.2,.85], moss:['rough_linen',1.8,.81], caramel:['rough_linen',1.65,.72],
   floor:['laminate_floor_02',.42,.48], oak:['natural_walnut_veneer',.63,.42],
   walnut:['natural_walnut_veneer',.41,.74], stone:['marble_01',.68,.45], tile:['marble_01',.46,.2],
   lime:['white_stucco',1,.15], rug:['rough_linen',1.35,.88], sofa:['rough_linen',1.9,.72],
-  curtain:['rough_linen',2,.23], canvas:['rough_linen',1.7,.34], rose:['rough_linen',2,.27],
-  sage:['rough_linen',2,.27], taupe:['rough_linen',2,.25], cream:['rough_linen',2,.29]
+  curtain:['rough_linen',2,.23], canvas:['rough_linen',1.7,.34], rose:['rough_linen',1.55,.52],
+  sage:['rough_linen',1.55,.52], taupe:['rough_linen',1.35,.51], cream:['rough_linen',2,.29]
 };
 
 // Project low static triangles instead of using rectangular walking colliders.
@@ -89,13 +91,15 @@ export async function surfaces(plan,advance){
       defines:{[key.toUpperCase()+'_FINISH']:1},
       uniforms:{...common,albedo:{value:textures[texture]},tint:{value:tint},alpha:{value:alpha},
         tiling:{value:repeat},strength:{value:strength},power:{value:1}},
+      side:['throw','cream','curtain','voile','olive'].includes(key)?T.DoubleSide:T.FrontSide,
+      forceSinglePass:true,
       transparent:alpha<1,depthWrite:alpha===1,
       vertexShader:`
         varying vec3 P,N;
         varying vec2 coord;
         void main(){
           P=(modelMatrix*vec4(position,1.)).xyz;
-          N=normalize(mat3(modelMatrix)*normal);
+          N=normalize(transpose(mat3(viewMatrix))*normalMatrix*normal);
           coord=uv;
           gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
         }`,
@@ -103,7 +107,7 @@ export async function surfaces(plan,advance){
         varying vec3 P,N;
         varying vec2 coord;
         uniform vec3 tint,openings;
-        #ifdef MIRROR_FINISH
+        #if defined(MIRROR_FINISH) || defined(TV_FINISH)
           uniform sampler2D reflected;
           uniform vec3 panelCenter,panelRight;
           uniform vec2 panelSize;
@@ -145,18 +149,26 @@ export async function surfaces(plan,advance){
             float edge=max(abs(x)-width,y);
             edge=min(edge,max(abs(x+2.)-width*.42,y-2.));
             float cover=1.-smoothstep(-aa,aa,edge);
-            vec2 grid=vec2(x/3.35,y/3.1);
+            float corner=width*(.19+.52*hash21(seed+5.));
+            float wing=max(0.,x-corner);
+            float bay=2.45+1.45*hash21(seed+6.);
+            vec2 grid=vec2((x+wing*.78)/bay,(y+.24*wing)/3.1);
             vec2 cell=abs(fract(grid)-.5);
             vec2 blur=min(vec2(.45),fwidth(grid)*.48);
             vec2 pane=1.-smoothstep(vec2(.32,.33)-blur,vec2(.32,.33)+blur,cell);
             float glass=pane.x*pane.y*step(y,-.35);
-            float shade=smoothstep(width*.48,width*.48+aa,x);
+            float shade=smoothstep(corner,corner+aa,x);
             vec3 facade=mix(vec3(.81,.77,.70),vec3(.52,.59,.65),hash21(seed+3.));
-            facade=mix(facade,vec3(.28,.4,.51),glass*.8)*(1.-shade*.29);
+            float tint=hash21(floor(grid)+seed*17.);
+            float mullion=1.-smoothstep(.015,.015+blur.x,cell.x);
+            vec3 paneColor=mix(vec3(.18,.295,.38),vec3(.58,.70,.77),tint);
+            float sill=1.-smoothstep(.015,.018+blur.y,abs(fract(grid.y)-.09));
+            facade=mix(facade,paneColor,glass*(.92-.26*mullion))*(1.-shade*.29);
+            facade*=1.-.19*sill-.18*(1.-smoothstep(.13,.13+aa,abs(y+.49)));
             float lamp=smoothstep(.62,.74,hash21(floor(grid)+seed*32.));
             vec3 dusk=vec3(.065,.095,.17)+lamp*glass*vec3(1.24,.79,.36);
             vec3 building=mix(dusk,facade,day);
-            city=mix(city,mix(building,air,.63-.23*l),cover);
+            city=mix(city,mix(building,air,.68-.22*l),cover);
           }
           return city;
         }
@@ -169,7 +181,7 @@ export async function surfaces(plan,advance){
           return 1./(1.+dot(d,d)*2.);
         }
         void main(){
-          vec3 n=normalize(N);
+          vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.);
           vec3 eye=normalize(cameraPosition-P);
           vec2 px=P.xz*scale+vec2(500.,1174.);
           float h=P.y;
@@ -205,6 +217,19 @@ export async function surfaces(plan,advance){
             float d=dot(delta,delta);
             lit+=warm*bulbs[i]*(.08+.54*max(0.,dot(normalize(delta),n)))/(1.+d*3.5);
           }
+          // Under-cabinet and wardrobe strip wash.
+          if(px.x<320. && px.y>864. && px.y<1230. && h<1.58){
+            float nearBack=exp(-.022*abs(px.x-271.));
+            lit+=light*vec3(1.,.86,.65)*nearBack*(.15+.29*smoothstep(.87,1.56,h));
+          }
+          if(px.x>679. && px.x<722. && px.y>1300. && px.y<1342.){
+            float distToShelf=mod(.05-h,.43);
+            lit+=light*vec3(1.,.81,.59)*(.095+.29*exp(-7.*distToShelf));
+          }
+          if(px.x<846. && px.x>809. && px.y>1426. && px.y<1535.){
+            float dy=abs(abs(px.y-1472.)-11.);
+            lit+=light*vec3(1.,.77,.46)*.69*exp(-.12*dy)*band(h-1.53,.40,.34);
+          }
           // Soft light from the mirrors and the overhead wet-room fixtures.
           if(px.x>935. && (px.y>1179. && px.y<1330. || px.y>1402. && px.y<1617.)){
             float offsetY=px.y-(px.y<1330.?1220.:1512.);
@@ -233,7 +258,7 @@ export async function surfaces(plan,advance){
           sunPatch*=band(px.y-910.+h*115.,115.,24.)*step(505.,px.x)*step(px.x,815.);
           lit+=vec3(.32,.265,.19)*sunPatch*day*opened*max(0.,n.y*.85+n.x*.42);
           vec3 col=surface*lit*ao;
-          #if defined(SOFA_FINISH) || defined(CURTAIN_FINISH) || defined(RUG_FINISH) || defined(CREAM_FINISH)
+          #if defined(SOFA_FINISH) || defined(CURTAIN_FINISH) || defined(RUG_FINISH) || defined(CREAM_FINISH) || defined(MOSS_FINISH) || defined(CARAMEL_FINISH) || defined(THROW_FINISH)
             float fuzz=pow(max(0.,1.-abs(dot(eye,n))),3.);
             col+=lit*.095*fuzz;
             col*=1.+.42*(grain-mean);
@@ -241,11 +266,65 @@ export async function surfaces(plan,advance){
             vec3 halfVector=normalize(eye+normalize(vec3(.05,.6,south>.0?1.:-1.)));
             col+=sky*pow(max(dot(halfVector,n),0.),24.)*.17*day*opened;
           #endif
+          #ifdef CANVAS_FINISH
+            // Original landscape prints. Use wall coordinates in metres,
+            // so print margins and the sun remain round across different frames.
+            bool lounge=px.x<700.;
+            bool kids=px.y>1600.;
+            bool right=px.x>1000.;
+            float mid=lounge?879.:kids?1839.:right?963.:880.;
+            float w=(lounge?123.:kids?64.:right?67.:110.)/scale;
+            float base=lounge?1.21:kids?1.15:right?1.13:1.23;
+            vec2 q=vec2((px.y-mid)/scale*(right?1.:-1.),h-base-.634);
+            float t=q.x/w+.5;
+            float border=min(w*.5-abs(q.x),.61-abs(q.y));
+            float aa=max(.0007,.41*length(fwidth(q)));
+            vec3 ink=vec3(.97,.924,.84);
+            vec3 rust=kids?(right?vec3(.38,.58,.54):vec3(.84,.54,.50)):vec3(.76,.39,.19);
+            float disk=length(q-vec2((lounge?.16:-.15)*w,.20))-(kids?.127:.177);
+            ink=mix(ink,rust,1.-smoothstep(-aa,aa,disk));
+            float phase=lounge?.2:right?2.5:4.;
+            for(int k=0;k<4;k++){
+              float j=float(k);
+              float line=.075-j*.141+.094*sin(t*5.2+2.2*j+phase)
+                       +.024*sin(t*12.+j*3.)+.008*sin(t*25.+j);
+              vec3 dune=k==0?vec3(.84,.701,.56):k==1?mix(rust,vec3(.84,.70,.56),.34):
+                        k==2?vec3(.40,.425,.35):vec3(.21,.25,.245);
+              ink=mix(ink,dune,1.-smoothstep(-aa,aa,q.y-line));
+              if(k==2){
+                float ribbon=abs(q.y-line+.026);
+                ink=mix(ink,vec3(.99,.84,.57),.68*(1.-smoothstep(.002,.002+aa,ribbon)));
+              }
+            }
+            col=mix(col,ink*lit*ao*(1.+.4*(grain-mean)),smoothstep(.061,.061+aa,border));
+          #endif
+          #ifdef THROW_FINISH
+            float rib=sin(1170.*P.x+2.*sin(24.*P.y));
+            col*=1.+.07*rib*(1.-smoothstep(.4,2.9,1170.*fwidth(P.x)));
+          #endif
+          #ifdef OLIVE_FINISH
+            col*=.73+.37*abs(n.y)+.08*sin(70.*h);
+          #endif
+          #if defined(TAUPE_FINISH) || defined(ROSE_FINISH) || defined(SAGE_FINISH)
+            if(h>.42 && h<.68 && px.x>810.){
+              float across=px.y>1600.?px.x:px.y;
+              float seam=abs(fract(across/18.)-.5)*18.;
+              col*=1.-.045*(1.-smoothstep(.08,.35,seam));
+              col+=lit*.075*pow(max(0.,1.-abs(dot(eye,n))),3.);
+            }
+          #endif
           #ifdef SOFA_FINISH
-            col*=.91+.09*max(0.,n.y);
+            col*=.88+.12*max(0.,n.y);
+            float seat=band(px.y-879.,95.,12.)*band(px.x-567.,35.,8.);
+            col*=1.-.15*seat*band(h-.496,.01,.035)*exp(-.041*abs(px.x-540.));
           #endif
           #ifdef RUG_FINISH
-            col*=1.-.32*exp(-length(px-vec2(666.,870.))*.025);
+            if(px.x<800. && px.y<1169.){
+              vec2 rim=vec2(117.5,122.)-abs(px-vec2(654.5,880.));
+              float edge=min(rim.x,rim.y);
+              col*=1.-.14*band(edge-5.,.45,.43)-.09*band(edge-7.,.2,.44);
+            }
+            col*=1.-.36*exp(-length(px-vec2(666.,870.))*.025);
           #endif
           #ifdef LIME_FINISH
             float edge=min(abs(px.y-674.),abs(px.y-1169.));
@@ -255,13 +334,16 @@ export async function surfaces(plan,advance){
             col=surface*mix(vec3(.12,.15,.21),vec3(.58+.22*window),day)+warm*.19*light;
           #endif
           #ifdef CURTAIN_FINISH
-            col*=.9+.17*n.z+.095*cos(px.x*.92);
+            float wave=.53+.43*abs(n.z)+n.x*.085;
+            float hem=band(h-.13,.002,.005)+band(h-2.68,.003,.004);
+            col*=wave*(1.-.15*hem);
+            col+=sky*.07*day*abs(n.z);
           #endif
           #ifdef VIEW_FINISH
             col=skyline(-eye);
           #endif
           #ifdef VOILE_FINISH
-            col=mix(vec3(.12,.14,.21)+vec3(.21,.15,.10)*light,vec3(.96,.96,.95),day);
+            col=mix(vec3(.12,.14,.21)+vec3(.21,.15,.10)*light,vec3(.96,.96,.95),day)*(.82+.18*abs(n.z));
           #endif
           #ifdef GLOW_FINISH
             col=mix(col,vec3(1.,.87,.66),power);
@@ -276,12 +358,20 @@ export async function surfaces(plan,advance){
               col=texture2D(reflected,uv).rgb*vec3(.92,.95,.96)+lit*.045;
             }else col+=vec3(.23)*max(0.,eye.x*.46+eye.z*.55+.5);
           #endif
+          #ifdef METAL_FINISH
+            col+=vec3(.36,.35,.32)*pow(abs(dot(n,normalize(eye+vec3(-.37,.8,.37)))),10.)*(.2+.4*light+.4*day);
+          #endif
           #ifdef CERAMIC_FINISH
             vec3 gloss=normalize(eye+normalize(vec3(.24,1.,.39)));
             col+=lit*(.16*pow(max(0.,dot(gloss,n)),42.)+.05*pow(1.-min(1.,abs(dot(eye,n))),4.));
           #endif
           #ifdef TV_FINISH
-            col+=.09*window*day*band(eye.z-.7,.08,.15);
+            if(panelSize.x>1. && abs(n.x)>.95){
+              vec3 d=P-panelCenter;
+              vec2 uv=.5+vec2(dot(d,panelRight),d.y)/panelSize;
+              vec3 reflection=texture2D(reflected,uv).rgb;
+              col=.46*col+reflection*(.14+.15*pow(1.-min(abs(n.x*eye.x),1.),3.));
+            }else col+=.09*window*day*band(eye.z-.7,.08,.15);
             vec3 picture=mix(vec3(.98,.54,.33),vec3(.24,.33,.49),smoothstep(.85,1.75,h));
             if(h<1.27+.12*sin(P.z*4.)) picture=vec3(.26,.25,.36);
             if(h<1.09+.08*sin(P.z*6.)) picture=vec3(.09,.16,.23);
@@ -297,7 +387,11 @@ export async function surfaces(plan,advance){
             }
           #endif
           col=min(col,vec3(.78))+.22*(1.-exp(-max(vec3(0.),col-.78)*4.55));
-          gl_FragColor=vec4(col,alpha);
+          #ifdef VOILE_FINISH
+            gl_FragColor=vec4(col,.21+.39*(1.-abs(n.z))+.13*(1.-smoothstep(.12,.13,h)));
+          #else
+            gl_FragColor=vec4(col,alpha);
+          #endif
         }`
     });
     materials.set(name,m);
