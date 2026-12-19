@@ -1,6 +1,5 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
-import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
 import {surfaces} from './finish.js?v=20261219i';
 
 const $=id=>document.getElementById(id);
@@ -779,10 +778,17 @@ async function run(){
   // Only the fallback needs a normal pass, GTAO and two denoising passes.
   if(!shared.baked.value&&(renderer.extensions.has('EXT_color_buffer_float')||
      renderer.extensions.has('EXT_color_buffer_half_float'))){
-    gtao=new GTAOPass(scene,camera,1,1);
-    gtao.output=GTAOPass.OUTPUT.Off;
-    gtao.updateGtaoMaterial({radius:.38,thickness:.65,distanceExponent:1.55,samples:9});
-    configureShadows(gtao);
+    try{
+      const {GTAOPass}=await import('./vendor/postprocessing/GTAOPass.js');
+      const pass=new GTAOPass(scene,camera,1,1);
+      pass.output=GTAOPass.OUTPUT.Off;
+      pass.updateGtaoMaterial({radius:.38,thickness:.65,distanceExponent:1.55,samples:9});
+      configureShadows(pass);
+      gtao=pass;
+    }catch(error){
+      // Even if both optional resources are unavailable, keep floor contacts.
+      console.warn('Резервное затенение недоступно',error);
+    }
   }
   resize();
   plan.doors.forEach(d=>{
