@@ -1,0 +1,547 @@
+import * as T from 'three';
+import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+import {GTAOPass} from './vendor/postprocessing/GTAOPass.js';
+import {surfaces} from './finish.js';
+
+const $=id=>document.getElementById(id);
+const svg={
+  cube:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',
+  map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',
+  ruler:'M2 15L15 2l7 7L9 22zM6 11l3 3m1-7 3 3m1-7 3 3',
+  pin:'M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
+  moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
+  bulb:'M9 17c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8H9ZM10 21h4',
+  up:'M5 15l7-7 7 7',x:'M6 6l12 12M6 18 18 6',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.1',
+  full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  reset:'M4 4v6h6m-6 0a8 8 0 1 1 2 8',
+  hand:'M8 12V4a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v6a6 6 0 0 1-6 6h-2c-3 0-4-1-6-4l-3-5q-1-4 3-2l2 3'
+};
+function icon(name){
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+svg[name]+'"/></svg>';
+}
+for(const el of document.querySelectorAll('[data-icon]')){
+  el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon));
+  if(el.ariaLabel) el.title=el.ariaLabel;
+}
+
+const rooms=[
+  ['Гостиная','18,49',678,1140,0,[500,665,819,1175]],
+  ['Кухня','13,64',427,1150,.23,[236,793,500,1280]],
+  ['Спальня','16,12',1016,1076,.61,[819,665,1100,1175]],
+  ['Детская','12,18',945,1706,-3.13,[800,1668,1100,2015]],
+  ['Холл','8,08',450,1358,-1.06,[401,1175,810,1440]],
+  ['Коридор','6,76',867,1616,0,[810,1175,930,1668]],
+  ['Гардеробная','2,16',691,1378,-.75,[660,1290,810,1435]],
+  ['Ванная','4,00',972,1502,-1.98,[930,1397,1100,1623]],
+  ['Санузел','2,84',968,1240,-1.55,[930,1175,1100,1336]],
+  ['Лоджия','2,72',403,731,.2,[240,666,500,793]]
+];
+const canvas=$('scene'),modal=$('modal'),content=$('content');
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,1,.025,50);
+const ray=new T.Raycaster(),cursor=new T.Vector2();
+const keys=new Set(),movement=new T.Vector2(),interactive=new Map();
+let renderer,plan,shared,model,measuring=false,firstPoint,viewTarget,drag,joystick,day=true,lights=true;
+const views=[
+  ['wide','Широкий обзор','Осмотреть комнату целиком'],
+  ['walk','Прогулка','На уровне глаз'],
+  ['doll','Кукольный домик','Вращайте квартиру и выберите комнату'],
+  ['top','Вид сверху','План с мебелью в 3D']
+];
+let view='wide',lastInterior='wide',overhead=false;
+let azimuth=0,elevation=0,zoom=1;
+let gtao;
+let shadowsDirty=true;
+const shadowCamera=new T.Matrix4();
+canvas.addEventListener('webglcontextrestored',()=>{shadowsDirty=true;});
+const transparent=[];
+let yaw=0,pitch=-.16,player=[678,1140],profile=1;
+const levels=[.85,1.25,1.75],radius=17;
+const actionObjects=id=>interactive.get(id)||[];
+const toWorld=(x,y,z=0)=>new T.Vector3((x-500)/plan.scale,z,(y-1174)/plan.scale);
+const at=(x,y,[l,t,r,b])=>x>=l&&x<=r&&y>=t&&y<=b;
+function currentRoom(){
+  const [x,y]=player;
+  if(at(x,y,rooms[6][5]))return rooms[6];
+  return rooms.find(room=>at(x,y,room[5]))||rooms[4];
+}
+function resize(){
+  camera.aspect=innerWidth/innerHeight;
+  const narrow=camera.aspect<.8;
+  const walkingFov=narrow?82:camera.aspect>2?55:63;
+  camera.fov=overhead?24:walkingFov+(view==='wide'?(narrow?14:11):0);
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio,levels[profile],Math.sqrt(3000000/(innerWidth*innerHeight))));
+  renderer.setSize(innerWidth,innerHeight,false);
+  if(gtao){
+    const size=renderer.getDrawingBufferSize(shared.viewport.value);
+    const maxPixels=[145000,320000,640000][profile];
+    const factor=Math.min(1,Math.sqrt(maxPixels/(size.x*size.y)));
+    shadowsDirty=true;
+    gtao.setSize(Math.round(size.x*factor),Math.round(size.y*factor));
+  }
+}
+function orient(){
+  if(overhead){
+    positionAbove();
+    return;
+  }
+  camera.position.copy(toWorld(...player,view==='wide'?1.29:1.5));
+  camera.rotation.set(pitch,yaw,0,'YXZ');
+  camera.updateMatrixWorld();
+  $('room').textContent=currentRoom()[0];
+}
+// Fit all eight corners of the apartment between the header and toolbar.
+const center=new T.Vector3(),corner=new T.Vector3();
+function positionAbove(){
+  center.copy(toWorld(672,1340,1.35));
+  camera.rotation.set(-elevation,azimuth,0,'YXZ');
+  const inverse=camera.quaternion.clone().invert();
+  const slope=Math.tan(T.MathUtils.degToRad(camera.fov/2));
+  const safeHeight=Math.max(.48,1-190/innerHeight);
+  let distance=0;
+  for(const x of [229,1114])for(const y of [655,2025])for(const h of [0,plan.height]){
+    corner.copy(toWorld(x,y,h)).sub(center).applyQuaternion(inverse);
+    const horizontal=Math.abs(corner.x)/(.92*camera.aspect);
+    const vertical=Math.abs(corner.y)/safeHeight;
+    distance=Math.max(distance,corner.z+Math.max(horizontal,vertical)/slope);
+  }
+  camera.position.set(0,0,distance/zoom).applyQuaternion(camera.quaternion).add(center);
+  camera.updateMatrixWorld();
+}
+function selectView(id){
+  reset();
+  if(measuring)$('ruler').click();
+  view=id;
+  overhead=id==='doll'||id==='top';
+  if(!overhead)lastInterior=id;
+  azimuth=id==='top'?0:innerWidth>innerHeight?1.16:.35;
+  elevation=id==='top'?Math.PI/2:1.03;
+  zoom=1;
+  camera.near=overhead?.5:.025;
+  camera.far=overhead?200:50;
+  for(const obj of actionObjects('roof'))obj.visible=!overhead;
+  $('views').classList.toggle('active',overhead);
+  document.body.classList.toggle('overview',overhead);
+  $('room').textContent=overhead?'Комнаты':currentRoom()[0];
+  $('use').hidden=true;
+  viewTarget=null;
+  modal.close();
+  resize();
+  orient();
+}
+$('views').onclick=()=>{
+  show('Вид квартиры');
+  for(const [id,label,description] of views){
+    const row=document.createElement('button');
+    row.className='view-option';
+    row.classList.toggle('active',id===view);
+    row.textContent=label;
+    const detail=document.createElement('span');
+    detail.textContent=description;
+    row.append(detail);
+    row.onclick=()=>selectView(id);
+    content.append(row);
+  }
+};
+canvas.onwheel=e=>{
+  if(!overhead)return;
+  e.preventDefault();
+  zoom=T.MathUtils.clamp(zoom*Math.exp(-e.deltaY*.001),1,2.3);
+};
+function doorEdge(d,amount){
+  const a=amount*d.turn*Math.PI/2;
+  return [d.dx*Math.cos(a)-d.dy*Math.sin(a),d.dx*Math.sin(a)+d.dy*Math.cos(a)];
+}
+function touchesDoor(x,y,d,amount){
+  const [vx,vy]=doorEdge(d,amount);
+  const f=T.MathUtils.clamp(((x-d.x)*vx+(y-d.y)*vy)/(vx*vx+vy*vy),0,1);
+  return Math.hypot(x-d.x-vx*f,y-d.y-vy*f)<radius+1.6;
+}
+function blocked(x,y){
+  if(plan.doors.some(d=>touchesDoor(x,y,d,d.value)))return true;
+  return obstacles.some(([l,t,r,b])=>{
+    const dx=Math.max(l-x,0,x-r),dy=Math.max(t-y,0,y-b);
+    return dx*dx+dy*dy<radius*radius;
+  });
+}
+let obstacles;
+function walk(dt){
+  const hit=code=>keys.has(code)?1:0;
+  const dx=hit('KeyD')-hit('KeyA')+hit('ArrowRight')-hit('ArrowLeft')+movement.x;
+  const dz=hit('KeyS')-hit('KeyW')+hit('ArrowDown')-hit('ArrowUp')+movement.y;
+  const distance=plan.scale*dt*1.64/Math.max(1,Math.hypot(dx,dz));
+  const x=player[0]+(dx*Math.cos(yaw)+dz*Math.sin(yaw))*distance;
+  const y=player[1]+(dz*Math.cos(yaw)-dx*Math.sin(yaw))*distance;
+  if(!blocked(x,player[1]))player[0]=x;
+  if(!blocked(player[0],y))player[1]=y;
+}
+function animate(dt){
+  for(const d of plan.doors){
+    if(d.value===d.goal)continue;
+    const next=d.value+T.MathUtils.clamp(d.goal-d.value,-dt*1.65,dt*1.65);
+    if(touchesDoor(...player,d,next)){
+      d.goal=d.value<d.goal?0:1;
+      notice('Отступите от двери');
+      continue;
+    }
+    shadowsDirty=true;
+    d.value=next;
+    const a=-d.turn*d.value*Math.PI/2;
+    const pivot=toWorld(d.x,d.y);
+    for(const obj of actionObjects(d.id)){
+      obj.rotation.y=a;
+      obj.position.copy(pivot).applyAxisAngle(new T.Vector3(0,1,0),a).negate().add(pivot);
+    }
+  }
+  for(const c of plan.curtains){
+    if(c.value===c.goal)continue;
+    shadowsDirty=true;
+    c.value+=T.MathUtils.clamp(c.goal-c.value,-dt,dt);
+    const sx=1+c.value*(c.width/46.9-1);
+    for(const obj of actionObjects(c.id)){
+      obj.scale.x=sx;
+      obj.position.x=(c.x-500)/plan.scale*(1-sx);
+    }
+  }
+  shared.day.value=T.MathUtils.damp(shared.day.value,Number(day),4,dt);
+  shared.opened.value=1-plan.curtains.reduce((a,c)=>a+c.value,0)/plan.curtains.length;
+}
+let timer;
+function notice(s){
+  clearTimeout(timer);
+  $('tip').hidden=false;
+  $('tip').textContent=s;
+  timer=setTimeout(()=>$('tip').hidden=true,2200);
+}
+function lamp(index,on){
+  plan.lights[index].on=on;
+  for(const obj of actionObjects('lamp'+index)){
+    obj.material.uniforms.power.value=Number(on);
+  }
+  shared.bulbs.value[index]=Number(on);
+}
+function activate(id){
+  if(id.startsWith('door')){
+    const d=plan.doors.find(v=>v.id===id);
+    d.goal=1-d.goal;
+  }else if(id.startsWith('lamp')){
+    const i=Number(id.slice(4));
+    lamp(i,!plan.lights[i].on);
+  }else if(id.startsWith('fold')||id==='sheers'){
+    const c=plan.curtains.find(v=>v.id===id)||plan.curtains.reduce((a,b)=>
+      Math.abs(a.x-player[0])+Math.abs(a.y-player[1])<Math.abs(b.x-player[0])+Math.abs(b.y-player[1])?a:b);
+    const pair=plan.curtains.filter(v=>v.y===c.y&&Math.abs(v.x-c.x)<270);
+    const goal=1-c.goal;
+    for(const f of pair)f.goal=goal;
+  }else if(id==='television'){
+    shared.television.value=1-shared.television.value;
+  }
+}
+function target(x,y){
+  cursor.set(2*x/innerWidth-1,1-2*y/innerHeight);
+  ray.setFromCamera(cursor,camera);
+  return ray.intersectObjects(model.children,true).find(hit=>hit.object.visible);
+}
+function action(hit){
+  const id=hit?.object.userData.action;
+  return id&&!['static','roof'].includes(id)?id:null;
+}
+const marks=new T.Group();
+scene.add(marks);
+function clearMeasure(){
+  firstPoint=null;
+  for(const child of marks.children){child.geometry.dispose();child.material.dispose();}
+  marks.clear();
+  $('length').textContent='Укажите первую точку';
+}
+function measure(point){
+  if(!firstPoint)clearMeasure();
+  const dot=new T.Mesh(new T.SphereGeometry(.018),new T.MeshBasicMaterial({color:0xf8be68,depthTest:false}));
+  dot.position.copy(point);
+  dot.renderOrder=5;
+  marks.add(dot);
+  if(!firstPoint){
+    firstPoint=point.clone();
+    $('length').textContent='Укажите вторую точку';
+  }else{
+    const line=new T.Line(new T.BufferGeometry().setFromPoints([firstPoint,point]),new T.LineBasicMaterial({color:0xffffff,depthTest:false}));
+    line.renderOrder=4;
+    marks.add(line);
+    $('length').textContent='≈ '+firstPoint.distanceTo(point).toFixed(2).replace('.',',')+' м';
+    firstPoint=null;
+  }
+}
+function tap(x,y){
+  const hit=target(x,y);
+  if(!hit)return;
+  if(measuring){measure(hit.point);return;}
+  if(overhead){
+    const px=hit.point.x*plan.scale+500,py=hit.point.z*plan.scale+1174;
+    const room=rooms.slice().reverse().find(r=>at(px,py,r[5]));
+    if(room)enter(room);
+    return;
+  }
+  const id=action(hit);
+  if(id)activate(id);
+}
+function reset(){
+  keys.clear();
+  drag=joystick=null;
+  movement.set(0,0);
+  $('stick').firstElementChild.style.transform='';
+}
+addEventListener('blur',reset);
+document.addEventListener('visibilitychange',reset);
+addEventListener('keydown',e=>{
+  if(modal.open)return;
+  if(e.code==='Escape'&&measuring)$('ruler').click();
+  if(e.code==='Escape'&&overhead){selectView(lastInterior);return;}
+  if(e.code==='KeyE'&&!overhead&&!e.repeat&&model){
+    const id=action(target(innerWidth/2,innerHeight/2));
+    if(id)activate(id);
+  }
+  keys.add(e.code);
+});
+addEventListener('keyup',e=>keys.delete(e.code));
+canvas.onpointerdown=e=>{
+  if(drag||e.button!==0)return;
+  canvas.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch,azimuth,elevation,turned:false};
+};
+canvas.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId){
+    if(e.pointerType==='mouse'&&!drag){
+      canvas.style.cursor=measuring?'crosshair':overhead?'grab':action(target(e.clientX,e.clientY))?'pointer':'grab';
+    }
+    return;
+  }
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.hypot(dx,dy)>4)drag.turned=true;
+  if(!drag.turned)return;
+  if(overhead){
+    azimuth=drag.azimuth-dx*4/innerWidth;
+    if(view==='doll')elevation=T.MathUtils.clamp(drag.elevation+dy*2/innerHeight,.45,1.52);
+    return;
+  }
+  const gain=(e.pointerType==='mouse'?-3.1:3.1)/Math.max(590,innerWidth);
+  yaw=drag.yaw+dx*gain;
+  pitch=T.MathUtils.clamp(drag.pitch+dy*gain,-1.42,1.42);
+};
+canvas.onpointerup=e=>{
+  if(drag?.id!==e.pointerId)return;
+  if(!drag.turned)tap(e.clientX,e.clientY);
+  drag=null;
+};
+canvas.onpointercancel=()=>drag=null;
+const stick=$('stick');
+stick.onpointerdown=e=>{
+  joystick=e.pointerId;
+  stick.setPointerCapture(joystick);
+  stick.onpointermove(e);
+};
+stick.onpointermove=e=>{
+  if(e.pointerId!==joystick)return;
+  const r=stick.getBoundingClientRect();
+  movement.set((e.clientX-r.left-r.width/2)/33,(e.clientY-r.top-r.height/2)/33).clampLength(0,1);
+  stick.firstElementChild.style.transform='translate('+movement.x*30+'px,'+movement.y*30+'px)';
+};
+stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=()=>{
+  joystick=null;movement.set(0,0);stick.firstElementChild.style.transform='';
+};
+function show(title){
+  reset();
+  $('title').textContent=title;
+  content.replaceChildren();
+  modal.showModal();
+}
+function enter(room){
+  if(overhead)selectView(lastInterior);
+  player=[room[2],room[3]];
+  yaw=room[4];pitch=-.12;
+  clearMeasure();
+  modal.close();
+  orient();
+}
+$('rooms').onclick=()=>{
+  show('Перейти в комнату');
+  for(const room of rooms){
+    const row=document.createElement('button');
+    row.innerHTML=room[0]+'<span>'+room[1]+' м²</span>';
+    if(room===currentRoom())row.className='active';
+    row.onclick=()=>enter(room);
+    content.append(row);
+  }
+};
+$('plan').onclick=()=>{
+  show('План квартиры');
+  const map=document.createElement('canvas');
+  map.width=972;map.height=1460;
+  const ctx=map.getContext('2d');
+  ctx.translate(-190,-600);
+  for(const room of rooms){
+    const [l,t,r,b]=room[5];
+    ctx.fillStyle=room===currentRoom()?'#ebceaf':'#ede6da';
+    ctx.fillRect(l,t,r-l,b-t);
+  }
+  ctx.fillStyle='#cfc2b1';
+  for(const [l,t,r,b] of plan.furniture)ctx.fillRect(l,t,r-l,b-t);
+  ctx.fillStyle='#504339';
+  for(const [l,t,r,b] of plan.walls)ctx.fillRect(l,t,r-l,b-t);
+  ctx.textAlign='center';ctx.font='bold 29px Arial';
+  for(const [i,room] of rooms.entries()){
+    const [l,t,r,b]=room[5];
+    const x=i===4?551:(r+l)/2;
+    const y=i===4?1340:i===5?1430:(t+b)/2;
+    ctx.fillText(room[0],x,y,i===4?176:r-l-18);
+  }
+  if(!overhead){
+    ctx.translate(...player);ctx.rotate(-yaw);
+    ctx.beginPath();ctx.moveTo(0,-44);ctx.lineTo(24,25);ctx.lineTo(0,15);ctx.lineTo(-24,25);ctx.closePath();
+    ctx.fillStyle='#a6491b';ctx.strokeStyle='#fff';ctx.lineWidth=7;ctx.stroke();ctx.fill();
+  }
+  map.onclick=e=>{
+    const r=map.getBoundingClientRect();
+    const k=Math.min(r.width/map.width,r.height/map.height);
+    const x=(e.clientX-r.left-r.width/2)/k+map.width/2+190;
+    const y=(e.clientY-r.top-r.height/2)/k+map.height/2+600;
+    const room=rooms.slice().reverse().find(r=>at(x,y,r[5]));
+    if(room)enter(room);
+  };
+  content.append(map);
+  content.insertAdjacentHTML('beforeend','<p>Нажмите на комнату для перехода. План восстановлен по буклету застройщика.</p>');
+};
+$('help').onclick=()=>{
+  show('Как осмотреть квартиру');
+  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Ведите пальцем по экрану для поворота.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка управляет общим светом.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет мышью или пальцем, приближайте колёсиком. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
+};
+$('close').onclick=()=>modal.close();
+modal.onclick=e=>{if(e.target===modal)modal.close();};
+$('time').onclick=()=>{
+  day=!day;
+  $('time').innerHTML=icon(day?'sun':'moon');
+  $('time').ariaLabel=$('time').title=day?'Включить вечер':'Включить день';
+  notice(day?'День':'Вечер');
+};
+$('lights').onclick=()=>{
+  lights=!lights;
+  shared.light.value=Number(lights);
+  plan.lights.forEach((l,i)=>lamp(i,lights));
+  $('lights').classList.toggle('active',!lights);
+  $('lights').ariaLabel=$('lights').title=lights?'Выключить свет':'Включить свет';
+  notice(lights?'Свет включён':'Свет выключен');
+};
+$('use').onclick=()=>{if(viewTarget)activate(viewTarget);};
+$('use').ariaLabel='Взаимодействовать';
+$('ruler').onclick=()=>{
+  measuring=!measuring;
+  clearMeasure();
+  $('measurement').hidden=!measuring;
+  $('ruler').classList.toggle('active',measuring);
+  document.body.classList.toggle('measuring',measuring);
+  canvas.style.cursor=measuring?'crosshair':'grab';
+  $('tip').hidden=true;
+};
+$('clear').onclick=clearMeasure;
+$('expand').hidden=!document.fullscreenEnabled;
+$('expand').onclick=async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+};
+const coarse=matchMedia('(pointer:coarse)');
+let lastFrame=0,windowTime=0,frames=0,good=0;
+function draw(){
+  // Reuse the current AO map until geometry, projection or pose changes.
+  // Every moving frame gets a fresh map, including the first frame of a turn.
+  const moved=shadowsDirty||!shadowCamera.equals(camera.matrixWorld);
+  if(gtao&&moved){
+    for(const obj of transparent)obj.visible=false;
+    marks.visible=false;
+    try{
+      gtao.render(renderer);
+    }finally{
+      renderer.setRenderTarget(null);
+      for(const obj of transparent)obj.visible=true;
+      marks.visible=true;
+    }
+  }
+  renderer.render(scene,camera);
+  shadowCamera.copy(camera.matrixWorld);
+  shadowsDirty=false;
+  return moved;
+}
+function frame(now){
+  const elapsed=(now-lastFrame)/1000;
+  lastFrame=now;
+  const dt=Math.min(.05,elapsed);
+  if(!modal.open){
+    if(!overhead)walk(dt);
+    orient();
+    animate(dt);
+    if(!overhead&&coarse.matches){
+      viewTarget=action(target(innerWidth/2,innerHeight/2));
+      $('use').hidden=!viewTarget||measuring;
+    }
+    const moved=draw();
+    if(moved&&elapsed<1){
+      windowTime+=elapsed;
+      frames++;
+    }
+    if(windowTime>2){
+      const fps=frames/windowTime;
+      good=fps>54?good+1:0;
+      if(fps<29&&profile>0){profile--;resize();}
+      if(good>=3&&profile<2){profile++;good=0;resize();}
+      windowTime=frames=0;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+async function run(){
+  renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+  renderer.setClearColor(0xc0b5a9);
+  addEventListener('resize',resize);
+  resize();
+  const advance=()=>$('progress').value++;
+  const response=await fetch('plan.json');
+  if(!response.ok)throw Error('Не загрузился план');
+  plan=await response.json();
+  advance();
+  obstacles=[...plan.walls,...plan.furniture];
+  const [gltf,colors]=await Promise.all([new GLTFLoader().loadAsync('arena.glb'),surfaces(plan,advance)]);
+  model=gltf.scene;
+  shared=colors.common;
+  model.traverse(obj=>{
+    if(!obj.isMesh)return;
+    const {action,finish}=obj.userData;
+    obj.material=colors.material(finish,action);
+    if(obj.material.transparent)transparent.push(obj);
+    if(!interactive.has(action))interactive.set(action,[]);
+    interactive.get(action).push(obj);
+  });
+  scene.add(model);
+  shared.floorMask.value=colors.contactMap(plan,model);
+  if(renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')){
+    gtao=new GTAOPass(scene,camera,1,1);
+    gtao.output=GTAOPass.OUTPUT.Off;
+    gtao.updateGtaoMaterial({radius:.38,thickness:.65,distanceExponent:1.55,samples:9});
+    gtao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:4,rings:2,samples:8});
+    shared.occlusion.value=gtao.gtaoMap;
+  }
+  resize();
+  plan.doors.forEach(d=>{
+    d.value=0;d.goal=Number(d.opened);
+  });
+  plan.curtains.forEach(c=>{c.value=c.goal=0;});
+  plan.lights.forEach((l,i)=>lamp(i,true));
+  animate(1);orient();advance();
+  draw();
+  $('boot').hidden=true;
+  requestAnimationFrame(frame);
+}
+run().catch(err=>{
+  console.error(err);
+  $('stage').textContent='Не удалось открыть 3D. Проверьте WebGL и обновите страницу.';
+  $('progress').hidden=true;
+});
