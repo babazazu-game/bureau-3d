@@ -199,6 +199,27 @@ export async function surfaces(plan,advance,maxSize=320){
           float stripe=1.-smoothstep(.04,.12+aa,lane);
           vec3 asphalt=vec3(.29,.305,.32)+noise*.36+stripe*dash*.25/(1.+aa*4.);
           c=mix(c,asphalt,1.-smoothstep(7.-aa,7.+aa,edge));
+          // Crosswalks at the four corners, with a clear junction centre.
+          vec2 crossing=vec2(min(road,crossRoad),max(road,crossRoad));
+          float zebra=1.-smoothstep(.16,.25+aa,abs(mod(crossing.x+.5,1.)-.5));
+          zebra*=1.-smoothstep(1.36,1.6+aa,abs(crossing.y-10.2));
+          c+=.39*zebra*(1.-smoothstep(6.45,6.8,crossing.x))*(1.-smoothstep(.25,.65,aa));
+          // Stationary traffic in both directions; lights follow the same footprint.
+          float offset=sign(mod(uv.y,96.)-60.);
+          vec2 laneKey=vec2(floor((offset*p.x+29.+5.4*offset)/21.),floor(uv.y/96.)*4.+offset);
+          float model=hash21(laneKey+1.83);
+          vec2 vehicle=vec2(mod(offset*p.x+29.+5.4*offset,21.)-10.5,road-(model<.5?1.74:5.24));
+          float traffic=step(.43,hash21(laneKey))*smoothstep(10.,14.,crossRoad);
+          vehicle.x+=(model-.5)*4.;
+          float shape=length(max(abs(vehicle)-vec2(1.79,.59),0.))-.38;
+          float body=traffic*(1.-smoothstep(-aa,aa,shape));
+          vec3 chassis=mix(vec3(.14,.15,.17),vec3(.89,.88,.84),fract(model*3.4));
+          float windows=1.-smoothstep(.20,.36+aa,abs(abs(vehicle.x)-1.04));
+          windows*=1.-smoothstep(.52,.80+aa,abs(vehicle.y));
+          float under=length(max(abs(vehicle-vec2(.26,.41))-vec2(1.78,.52),0.));
+          c*=1.-traffic*.48*(1.-smoothstep(.24,.92+aa,under));
+          c=mix(c,mix(chassis,vec3(.16,.245,.32),windows)*(.88+.15*vehicle.y),body);
+          float headlight=traffic*exp(-length(vec2(abs(vehicle.x)-2.,abs(vehicle.y)-.65))*3.1);
           float lampX=mod(uv.x,21.)-10.5;
           float lampD=length(vec2(lampX,road-8.4));
           // Two staggered lines of roadside trees with sunlit crowns and soft shadows.
@@ -244,6 +265,7 @@ export async function surfaces(plan,advance,maxSize=320){
           }
           c*=1.-castShade;
           vec3 night=c*vec3(.2,.26,.39)+vec3(1.,.60,.27)*(.45*exp(-lampD*.38)+1.15*exp(-lampD*2.));
+          night+=mix(vec3(.98,.12,.04),vec3(1.,.92,.77),step(0.,vehicle.x))*headlight;
           return mix(mix(night,c,day),air,clamp((p.y-36.)*.002,.095,.81));
         }
         vec3 skyline(vec3 ray){
@@ -264,29 +286,49 @@ export async function surfaces(plan,advance,maxSize=320){
             float distanceZ=layer==0?598.:layer==1?284.:113.;
             vec2 q=cameraPosition.xy+slope*(distanceZ-side*cameraPosition.z);
             float block=34.+l*3.;
+            // Intersect each tower as a box 11 m deep. In a gap the ray
+            // can hit the next plot. Test the front plot first so the visible
+            // front never gets replaced by a more distant side wall.
             float id=floor(q.x/block);
             vec2 seed=vec2(id,side*17.+l*7.);
-            float style=hash21(seed);
-            float x=mod(q.x,block)-block*.5;
+            float x=q.x-(id+.5)*block;
             float width=8.+8.*hash21(seed+4.);
-            float roof=floor(7.+style*17.-l*2.)*3.1-42.;
-            float y=q.y-roof;
-            float aa=max(.015,fwidth(q.y));
-            float edge=max(abs(x)-width,y);
-            edge=min(edge,max(abs(x+2.)-width*.42,y-2.));
-            edge=max(edge,-42.-q.y);
+            float front=step(24.,abs(mod((id+.5)*block+28.,160.)-88.));
+            if((abs(x)>width || front<.5) && floor((q.x+slope.x*11.)/block)!=id){
+              id+=sign(slope.x);
+              seed.x=id;
+              x=q.x-(id+.5)*block;
+              width=8.+8.*hash21(seed+4.);
+            }
+            float roof=floor(7.+hash21(seed)*17.-l*2.)*3.1-42.;
+            vec2 slopeSafe=mix(vec2(-1.),vec2(1.),step(vec2(0.),slope))*max(abs(slope),vec2(.0001));
+            vec2 lo=(vec2(-width,-42.)-vec2(x,q.y))/slopeSafe;
+            vec2 hi=(vec2(width,roof)-vec2(x,q.y))/slopeSafe;
+            vec2 nearHit=min(lo,hi),farHit=max(lo,hi);
+            float depth=max(0.,max(nearHit.x,nearHit.y));
+            float exitZ=min(11.,min(farHit.x,farHit.y));
             float hasTower=step(24.,abs(mod((id+.5)*block+28.,160.)-88.));
-            float cover=hasTower*(1.-smoothstep(-aa,aa,edge));
-            float corner=width*(.19+.52*hash21(seed+5.));
-            float wing=max(0.,x-corner);
+            // Filter the projected silhouette using the pixel footprint.
+            vec2 pixel=max(fwidth(q),vec2(.001));
+            vec2 pad=.5*pixel/abs(slopeSafe);
+            float sideWidth=nearHit.x>nearHit.y?pad.x:pad.y;
+            float exitWidth=farHit.x<farHit.y?pad.x:pad.y;
+            float blurZ=clamp((depth>0.?sideWidth:0.)+(exitZ<11.?exitWidth:0.),.001,3.);
+            float cover=hasTower*smoothstep(-blurZ,blurZ,exitZ-depth);
+            // Limit off-building coordinates before computing the facade grid.
+            depth=min(depth,11.);
+            float aa=clamp(fwidth(q.y),.015,1.2);
+            float shade=step(.0001,nearHit.x)*step(nearHit.y,nearHit.x);
+            float topFace=step(.0001,nearHit.y)*step(nearHit.x,nearHit.y);
+            float y=q.y+slope.y*depth-roof;
+            float localX=x+slope.x*depth;
             float bay=2.45+1.45*hash21(seed+6.);
-            vec2 grid=vec2((x+wing*.78)/bay,(y+.24*wing)/3.1);
+            vec2 grid=vec2(localX+sign(localX)*depth*shade,y)/vec2(bay,3.1);
             vec2 cell=abs(fract(grid)-.5);
             vec2 blur=min(vec2(.45),fwidth(grid)*.48);
             vec2 pane=1.-smoothstep(vec2(.32,.33)-blur,vec2(.32,.33)+blur,cell);
             float balcony=step(.45,hash21(seed+31.))*step(2.,mod(floor(grid.x),4.));
             float glass=pane.x*pane.y*step(y,-.35);
-            float shade=smoothstep(corner,corner+aa,x);
             vec3 facade=mix(vec3(.81,.77,.70),vec3(.52,.59,.65),hash21(seed+3.));
             float tint=hash21(floor(grid)+seed*17.);
             float mullion=1.-smoothstep(.015,.015+blur.x,cell.x);
@@ -303,7 +345,17 @@ export async function surfaces(plan,advance,maxSize=320){
             float lamp=smoothstep(.60,.82,hash21(floor(grid)+seed*32.));
             vec3 lampTint=mix(vec3(1.14,.67,.29),vec3(.9,.93,1.),pow(tint,4.));
             vec3 dusk=vec3(.055,.071,.135)+facade*.104+lamp*glass*lampTint*(1.-.64*mullion)*(.88-.36*rail);
+            // Recessed entry glazing and a narrow parapet around the roof.
+            float shop=(1.-smoothstep(2.85,3.15,y+roof+42.))*smoothstep(.22,.4,cell.x+.2);
+            facade=mix(facade,vec3(.19,.235,.27)+.1*tint,shop*.82);
+            dusk+=shop*vec3(.43,.26,.13)*(.44+.44*tint);
             vec3 building=mix(dusk,facade,day);
+            float lip=min(width-abs(localX),min(depth,11.-depth));
+            vec3 topColor=mix(vec3(.084,.094,.13),vec3(.61,.63,.64),day);
+            topColor*=.83+.34*(1.-smoothstep(.14,.28+aa,lip));
+            float plant=max(abs(localX+1.)-width*.44,abs(depth-6.)-2.2);
+            topColor*=1.+.27*(1.-smoothstep(-aa,aa,plant));
+            building=mix(building,topColor,topFace);
             city=mix(city,mix(building,air,.68-.22*l),cover);
           }
           return city;

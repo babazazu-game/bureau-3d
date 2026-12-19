@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
-import {surfaces} from './finish.js?v=20261220b';
+import {surfaces} from './finish.js?v=20261220c';
 
 const $=id=>document.getElementById(id);
 const svg={
