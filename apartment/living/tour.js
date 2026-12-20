@@ -1,10 +1,11 @@
+import {installPassage} from './passage.js?v=hall1';
 import {entry} from './entry.js?v=atelier10';
 import {makeGrade} from './grade.js?v=atelier10';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=atelier10';
+import {prepareSalon,insertSalon} from './salon.js?v=hall1';
 import {surfaces} from './finish.js?v=atelier10';
 
 const $=id=>document.getElementById(id);
@@ -35,8 +36,8 @@ const rooms=[
   ['Кухня','13,64',434,1175,.48,[236,793,500,1280]],
   ['Спальня','16,12',1016,1076,.61,[819,665,1100,1175]],
   ['Детская','12,18',945,1706,-3.13,[800,1668,1100,2015]],
-  ['Холл','8,08',470,1311,-2.58,[401,1175,810,1440]],
-  ['Коридор','6,76',867,1616,0,[810,1175,930,1668]],
+  ['Холл','8,08',605,1218,2.795,[401,1175,810,1440]],
+  ['Коридор','6,76',867,1630,0,[810,1175,930,1668]],
   ['Гардеробная','2,16',720,1401,-.19,[660,1290,810,1435]],
   ['Ванная','4,00',964,1487,-1.86,[930,1397,1100,1623]],
   ['Санузел','2,84',959,1210,-1.94,[930,1175,1100,1336]],
@@ -221,27 +222,35 @@ function doorEdge(d,amount){
   const a=amount*d.turn*Math.PI/2;
   return [d.dx*Math.cos(a)-d.dy*Math.sin(a),d.dx*Math.sin(a)+d.dy*Math.cos(a)];
 }
+// One open bathroom leaf leaves 38 cm by the shallow artwork. The walking
+// capsule can squeeze past without changing the wall or the swing.
+function walkingRadius(x,y){
+  return x>810&&x<921&&((Math.abs(y-1457.5)<34&&plan.doors[6].value>.94)||
+    (Math.abs(y-1270.5)<34&&plan.doors[5].value>.94))?14:radius;
+}
 function touchesDoor(x,y,d,amount){
+  const clearance=walkingRadius(x,y);
   const [vx,vy]=doorEdge(d,amount);
   const f=T.MathUtils.clamp(((x-d.x)*vx+(y-d.y)*vy)/(vx*vx+vy*vy),0,1);
-  if(Math.hypot(x-d.x-vx*f,y-d.y-vy*f)<radius+1.7)return true;
+  if(Math.hypot(x-d.x-vx*f,y-d.y-vy*f)<clearance+1.7)return true;
   // Both handles protrude beyond the leaf. Project the player's centre
   // into the door's local frame so the grip follows the animated swing.
   const span=Math.hypot(vx,vy);
   const along=((x-d.x)*vx+(y-d.y)*vy)/span;
   const across=Math.abs((y-d.y)*vx-(x-d.x)*vy)/span;
   if(d.id==='door2'||d.id==='door3'){
-    return Math.hypot(Math.max(Math.abs(along-(span-2.66))-1.15,0),Math.max(across-7.15,0))<radius;
+    return Math.hypot(Math.max(Math.abs(along-(span-2.66))-1.15,0),Math.max(across-7.15,0))<clearance;
   }
   return Math.hypot(Math.max(span-18.08-along,along-span+6.88,0),
-                    Math.max(across-7.36,0))<radius;
+                    Math.max(across-7.36,0))<clearance;
 }
 function blocked(x,y){
+  const clearance=walkingRadius(x,y);
   if(plan.doors.some(d=>touchesDoor(x,y,d,d.value)))return true;
   if((plan.circles||[]).some(([cx,cy,r])=>Math.hypot(x-cx,y-cy)<r+radius))return true;
   return obstacles.some(([l,t,r,b])=>{
     const dx=Math.max(l-x,0,x-r),dy=Math.max(t-y,0,y-b);
-    return dx*dx+dy*dy<radius*radius;
+    return dx*dx+dy*dy<clearance*clearance;
   });
 }
 let obstacles;
@@ -723,7 +732,7 @@ function draw(){
     }
   }
   reflectRoom(moved);
-  if(!overhead&&currentRoom()===rooms[0]&&profile>0)film(scene,camera);
+  if(!overhead&&[rooms[0],rooms[4],rooms[5]].includes(currentRoom())&&profile>0)film(scene,camera);
   else renderer.render(scene,camera);
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
@@ -822,7 +831,7 @@ async function run(){
   advance();
   plan.circles.push([771,1104,18]);
   plan.furniture.push([692,690,783,759],[532,714,570,752]);plan.lights[0].z=.958;
-  obstacles=[...plan.walls,...plan.furniture];
+  obstacles=[...plan.walls,...plan.furniture,[811,1359,823,1383],[811,1550,823,1574],[678,1280,784,1288],[811,1434,818,1500]];
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
   const [gltf,colors,salon]=await Promise.all([
@@ -834,6 +843,7 @@ async function run(){
   shared.salonLamp={value:1};shared.panorama={value:salon.skyline};
   insertSalon(model,salon.geometry);
   entry(model,plan,shared,salon.entryMaps);
+  installPassage(model,plan,shared,salon.entryMaps);
   setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
@@ -889,4 +899,3 @@ run().catch(err=>{
   $('stage').textContent='Не удалось открыть 3D. Проверьте WebGL и обновите страницу.';
   $('progress').hidden=true;
 });
-

@@ -229,6 +229,24 @@ export async function prepareSalon(){
             indirect*=1.-.37*(1.-smoothstep(.138,.235,treeDist));
             indirect*=.74+.26*smoothstep(.073,.192,-salonP.z);
           `:''}
+          ${['trim','lime','curtain'].includes(finish)?`
+            // Diffuse strip in the recess. Use the continuous wall frame across UV islands.
+            float rail=(1.-smoothstep(-5.235,-5.165,salonP.z))*smoothstep(2.36,2.47,salonP.y);
+            float sideFalloff=1.-smoothstep(.68,1.52,abs(salonP.x-1.844));
+            float face=clamp(.72+.25*n0.z+.13*n0.y,.44,1.);
+            float recess=smoothstep(-5.405,-5.24,salonP.z);
+            vec3 skyFill=dayFactor*(.58+.38*sideFalloff)*(.87+.24*recess);
+            float proximity=1.-smoothstep(.008,.21,abs(salonP.y-2.656));
+            vec3 glow=vec3(1.,.667,.382)*roomLight*(.34+.74*proximity*(1.-.81*recess));
+            vec3 bounce=(skyFill+glow)*face+readingOn*vec3(.042,.024,.011);
+            ${finish==='curtain'?`
+              float ridge=.48+.52*abs(n0.z);
+              bounce*=ridge*(.65+.26*smoothstep(-5.51,-5.408,salonP.z));
+              rail=(1.-smoothstep(-5.235,-5.165,salonP.z))*smoothstep(1.72,2.23,salonP.y);
+            `:''}
+            rail*=1.-smoothstep(.965,1.36,abs(salonP.x-1.844));
+            indirect=mix(indirect,bounce,rail);
+          `:''}
           float shade=1.-smoothstep(.19,.26,abs(salonP.z+3.263));
           if(${finish==='sofa'?'true':'false'} && salonP.x<1.10 && salonP.y<.86 && salonP.y>.17){
             indirect*=1.-shade*.36*smoothstep(.13,.23,salonP.x);
@@ -260,4 +278,3 @@ export async function prepareSalon(){
     return m;
   }};
 }
-
