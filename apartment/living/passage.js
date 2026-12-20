@@ -3,12 +3,12 @@ import * as T from 'three';
 // Plan units are 1/90 m. Each action is a single batch, including door hardware.
 // The finish kit shares the textures and the light controls of the apartment.
 const finishes=['plaster','walnut','stone','bronze','gold','opal','tile','art','mirror','porcelain','leaf','black','linen','clay','diffuser'];
-const V=(x,y,h)=>new T.Vector3((x-500)/90,h,(y-1174)/90);
-function kit(){
+export const V=(x,y,h)=>new T.Vector3((x-500)/90,h,(y-1174)/90);
+export function kit(palette=finishes,zone='Passage'){
   const batches=new Map();
   function part(k,geo,p,g='static'){
     if(!batches.has(g))batches.set(g,{p:[],n:[],id:[]});
-    const b=batches.get(g),id=finishes.indexOf(k);
+    const b=batches.get(g),id=palette.indexOf(k);
     if(id<0)throw Error(k);
     geo.translate(p.x,p.y,p.z);
     const a=geo.index?geo.toNonIndexed().attributes:geo.attributes;
@@ -41,7 +41,7 @@ function kit(){
       for(const [key,a,size] of [['position',b.p,3],['normal',b.n,3],['finishId',b.id,1]])
         geo.setAttribute(key,new T.Float32BufferAttribute(a,size));
       const o=new T.Mesh(geo,material);
-      o.name='Passage_'+action;o.userData={action,finish:'passage',custom:true};
+      o.name=zone+'_'+action;o.userData={action,finish:zone.toLowerCase(),custom:true};
       root.add(o);
     }
   }

@@ -1,4 +1,5 @@
-import {installPassage} from './passage.js?v=hall1';
+import {installPassage} from './passage.js?v=kitchen1';
+import {installKitchen} from './kitchen.js?v=kitchen1';
 import {entry} from './entry.js?v=atelier10';
 import {makeGrade} from './grade.js?v=atelier10';
 let film;
@@ -844,6 +845,7 @@ async function run(){
   insertSalon(model,salon.geometry);
   entry(model,plan,shared,salon.entryMaps);
   installPassage(model,plan,shared,salon.entryMaps);
+  installKitchen(model,shared,salon.entryMaps);
   setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
@@ -899,3 +901,4 @@ run().catch(err=>{
   $('stage').textContent='Не удалось открыть 3D. Проверьте WebGL и обновите страницу.';
   $('progress').hidden=true;
 });
+
