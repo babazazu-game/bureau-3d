@@ -1,3 +1,4 @@
+import {switches,uniformCode} from './circuits.js?v=light3';
 import * as T from 'three';
 
 // Build in the same world frame as the hinged leaves in the floor plan.
@@ -77,7 +78,7 @@ export function entry(root,plan,shared,maps){
     }
   }
   const material=new T.ShaderMaterial({
-    uniforms:{day:shared.day,lamp:shared.light,openings:shared.openings,film:shared.film,
+    uniforms:{sw:switches,day:shared.day,lamp:shared.light,openings:shared.openings,film:shared.film,
       veneer:{value:maps.wood},lime:{value:maps.plaster},stone:{value:maps.stone}},
     vertexShader:`
       attribute float surfaceId;
@@ -94,20 +95,23 @@ export function entry(root,plan,shared,maps){
       varying float kind;
       uniform sampler2D veneer,lime,stone;
       uniform vec3 openings;
-      uniform float day,lamp,film;
+      ${uniformCode}
+      uniform float day,film;
       float soft(float x){return 1./(1.+x*x);}
       void main(){
         vec3 n=normalize(N),v=normalize(cameraPosition-P);
         float u=Q.x+Q.z*.78, y=Q.y, side=max(0.,-n.z);
         float ax=min(abs(Q.x-74./90.),abs(Q.x-275./90.));
         float dy=max(0.,abs(y-1.574)-.32);
+        float wallOn=Q.x<1.9?sw[34]:sw[35];
+        float lamp=.22*(sw[34]+sw[35])+.14*(sw[26]+sw[27]+sw[28]+sw[29]);
         float halo=soft(length(vec2(ax,dy))/.145);
         float edge=min(mix(.29,min(Q.x-.20,3.40-Q.x),side),min(y,2.8-y));
         float dusk=day*mix(.20,1.,openings.x);
         float facing=.71+.26*abs(n.z)+.21*n.y;
         if(abs(n.x)>.98&&Q.z<-.108)facing*=1.04+.29*smoothstep(.0,.68,-Q.z);
         vec3 wash=vec3(.048,.057,.088)+vec3(.51,.62,.77)*dusk+
-          vec3(.42,.282,.161)*lamp+vec3(1.93,.91,.30)*halo*lamp*side;
+          vec3(.42,.282,.161)*lamp+vec3(1.93,.91,.30)*halo*wallOn*side;
         wash*=facing*(.65+.35*smoothstep(0.,.235,edge))*(.78+.22*smoothstep(.0,1.8,y));
         float glint=pow(max(.0,dot(reflect(-v,n),normalize(vec3(.22,.25,-1.)))),18.);
         float rim=pow(1.-abs(dot(v,n)),3.);
@@ -137,7 +141,7 @@ export function entry(root,plan,shared,maps){
           c+=vec3(.072,.041,.015)*lamp*(soft((Q.x-2.29)*7.)+.43)*(1.+rib);
           c*=.74+.26*smoothstep(.0,.071,min(border,min(y-.12,2.12-y)));
         }else{
-          c=vec3(.79,.66,.48)*wash+vec3(1.2,.81,.43)*lamp;
+          c=vec3(.79,.66,.48)*wash+vec3(1.2,.81,.43)*wallOn;
         }
         if(film<.5)c=pow(max(c,vec3(0.)),vec3(.45455));
         gl_FragColor=vec4(c,1.);

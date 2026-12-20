@@ -1,3 +1,4 @@
+import {switches,uniformCode} from './circuits.js?v=light3';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
 import {weaveNormal,captureEnv} from './dawn.js';
 
@@ -124,7 +125,7 @@ export async function prepareSalon(){
     const emit=d.emit||[0,0,0,0];
     m.customProgramCacheKey=()=>[finish,!!irradiance,fabric,finish==='stone',finish==='floor',local,!!d.emit].join('/');
     m.onBeforeCompile=s=>{
-      Object.assign(s.uniforms,{sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
+      Object.assign(s.uniforms,{sw:switches,sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
         roomOpen:common.openings,roomPower:power,readingOn:common.salonLamp,
         roomEmit:{value:new T.Vector3(...emit.slice(0,3)).multiplyScalar(emit[3])}});
       s.vertexShader='varying vec3 salonP;\n'+s.vertexShader.replace('#include <project_vertex>',
@@ -135,7 +136,37 @@ export async function prepareSalon(){
         uniform mat4 sunMatrix;
         uniform vec3 sunVector;
         uniform sampler2D roomWarm,roomReading;
-        uniform float roomDay,roomLight,roomPower,readingOn;
+        ${uniformCode}
+        uniform float roomDay,roomPower,readingOn;
+        float localWarm(vec3 pos){
+          vec2 q=pos.xz*90.+vec2(500.,1174.);
+          // Split the baked warm map by smooth influence around each emitter.
+          float weight=0.,lit=0.;
+          for(int i=21;i<=35;i++){
+            vec3 d=vec3(q.x,pos.y*90.,q.y);
+            vec3 source;
+            if(i<=23)source=i==21?vec3(643,192,865):i==22?vec3(680,210,889):vec3(680,183,852);
+            else if(i<=27)source=vec3(i==24||i==26?570.:753.,248.,i<26?750.:1022.);
+            else if(i<=29)source=vec3(i==28?524.:799.,249.,clamp(q.y,710.,1110.));
+            else if(i==30)source=vec3(clamp(q.x,522.,802.),240.,698.);
+            else if(i==31)source=vec3(786.,19.,clamp(q.y,792.,990.));
+            else if(i<=33)source=vec3(807.,clamp(d.y,47.,250.),i==32?817.5:964.5);
+            else source=vec3(i==34?574.:775.,142.,1159.);
+            vec3 delta=d-source;
+            float w=1./(470.+dot(delta,delta));
+            w*=w;
+            weight+=w;lit+=sw[i]*w;
+          }
+          return lit/weight;
+        }
+        float sourcePower(vec3 pos){
+          vec2 q=pos.xz*90.+vec2(500.,1174.);
+          if(pos.y<.3)return sw[31];
+          if(q.y<705.)return sw[30];
+          if(q.x>805.)return q.y<891.?sw[32]:sw[33];
+          if(q.x<530.||q.x>793.)return q.x<660.?sw[28]:sw[29];
+          return sw[24+(q.x>662.?1:0)+(q.y>885.?2:0)];
+        }
         uniform vec3 roomOpen,roomEmit;
         vec3 salonDecode(vec3 c){return 8.*c*c;}
         vec3 boxRay(vec3 d){
@@ -190,6 +221,7 @@ export async function prepareSalon(){
             roughnessFactor=clamp(roughness+.40*texture2D(roughnessMap,vRoughnessMapUv).g-${finish==='stone'?'.025':'.21'},.18,1.);
           #endif`)
         .replace('#include <lights_fragment_maps>',`
+          float roomLight=localWarm(salonP);
           vec3 dayFactor=mix(vec3(.037,.071,.154),vec3(.69,.878,1.16),roomDay)*mix(.17,1.,roomOpen.x);
           vec3 indirect;
           #ifdef USE_LIGHTMAP
@@ -237,7 +269,7 @@ export async function prepareSalon(){
             float recess=smoothstep(-5.405,-5.24,salonP.z);
             vec3 skyFill=dayFactor*(.58+.38*sideFalloff)*(.87+.24*recess);
             float proximity=1.-smoothstep(.008,.21,abs(salonP.y-2.656));
-            vec3 glow=vec3(1.,.667,.382)*roomLight*(.34+.74*proximity*(1.-.81*recess));
+            vec3 glow=vec3(1.,.667,.382)*sw[30]*(.34+.74*proximity*(1.-.81*recess));
             vec3 bounce=(skyFill+glow)*face+readingOn*vec3(.042,.024,.011);
             ${finish==='curtain'?`
               float ridge=.48+.52*abs(n0.z);
@@ -258,7 +290,7 @@ export async function prepareSalon(){
           #endif
         `)
         .replace('#include <opaque_fragment>',`
-          outgoingLight+=roomEmit*${local?'roomPower':'roomLight'};
+          outgoingLight+=roomEmit*${local?'roomPower':finish==='led'?'sourcePower(salonP)':'roomLight'};
           ${fabric?'outgoingLight+=diffuseColor.rgb*indirect*.26*pow(max(0.,1.-abs(dot(normal,geometryViewDir))),3.);':''}
           ${local&&finish!=='glow'?'outgoingLight+=roomPower*vec3(.97,.58,.278)*(.53+.65*pow(max(0.,dot(normal,geometryViewDir)),1.7))*(.82+.18*cos((salonP.y-.938)*22.))*(1.-roomDay*.33)*smoothstep(.783,.835,salonP.y)*(1.-smoothstep(1.028,1.078,salonP.y));':''}
           outgoingLight*=smoothstep(.015,.31,indirect.r)*.15+.89;
@@ -269,7 +301,8 @@ export async function prepareSalon(){
           }
           if(${finish==='opal'?'true':'false'}){
             float porcelain=.74+.26*abs(dot(geometryNormal,geometryViewDir));
-            outgoingLight=vec3(1.,.826,.613)*(.29+roomDay*.28+roomLight*.91)*porcelain;
+            float opalPower=salonP.x<1.8?sw[21]:salonP.z>-3.36?sw[22]:sw[23];
+            outgoingLight=vec3(1.,.826,.613)*(.075+.19*roomDay+opalPower*1.18)*porcelain;
           }
           vec3 above=max(outgoingLight-.51,vec3(.0));
           outgoingLight=min(outgoingLight,vec3(.51))+.49*above/(.49+above);

@@ -1,3 +1,4 @@
+import {switches,uniformCode} from './circuits.js?v=light3';
 import * as T from 'three';
 
 // Plan units are 1/90 m. Each action is a single batch, including door hardware.
@@ -59,6 +60,9 @@ function clearOld(root){
     for(let i=0;i<idx.length;i+=3){
       const u=idx[i]*3,v=idx[i+1]*3,w=idx[i+2]*3;
       const x=500+30*(a[u]+a[v]+a[w]),y=1174+30*(a[u+2]+a[v+2]+a[w+2]);
+      // The original oak reveals on the double door have exactly the same
+      // x faces as the new bronze jambs. Retain only the new lining.
+      if(finish==='oak'&&x>620&&x<749&&y>1164&&y<1184)continue;
       const console=x>448&&x<615&&y>1380&&y<1426;
       const relief=x>=811&&x<823&&y>1432&&y<1510;
       const spots=action==='roof'&&x>811&&x<923&&y>1180&&y<1666;
@@ -76,8 +80,8 @@ function doorSet(b,d){
   const offset=inside*(horiz?(g==='door7'?5.7:6.2):g==='door1'?6.2:7.2);
   panel('walnut',mid,0,.012,span,3.6,2.19);
   for(const s of [-1,1]){
-    panel('bronze',mid+s*(span*.5+1.73),offset,.004,3.8,1.74,2.248,'static');
-    panel('walnut',mid+s*(span*.5+2.54),offset+inside*.97,.004,2.45,.42,2.25,'static');
+    panel('bronze',mid+s*(span*.5+1.73),offset,.004,3.8,1.74,2.199,'static');
+    panel('walnut',mid+s*(span*.5+2.54),offset+inside*.97,.004,2.45,.42,2.199,'static');
     panel('bronze',mid+s*(span*.5-1.01),0,.015,1.5,3.75,2.18);
     panel('gold',sign*25.9,s*1.84,.015,.18,.12,2.181);
     const h=sign*(span-8.8),axis=horiz?'z':'x';
@@ -115,7 +119,7 @@ function architecture(b,returnX){
     box('bronze',x,y,2.215,w,1.72,.039);
   }
   for(const x of [624.1,743.9]){
-    box('walnut',x,1180.38,.004,6.44,2.62,2.21);
+    box('walnut',x,1180.38,.004,6.44,2.62,2.204);
     box('bronze',x+(x<684?2.98:-2.98),1181.66,.004,.42,.21,2.202);
   }
   for(const x of [820,916.9])box('walnut',x,1665,.005,x<855?17:11.6,1.68,2.245);
@@ -221,7 +225,7 @@ function gallery(b,returnX){
 }
 function material(shared,maps){
   return new T.ShaderMaterial({
-    uniforms:{day:shared.day,lamp:shared.light,power:{value:1},film:shared.film,openings:shared.openings,
+    uniforms:{sw:switches,day:shared.day,lamp:shared.light,power:{value:1},film:shared.film,openings:shared.openings,
       veneer:{value:maps.wood},stucco:{value:maps.plaster},trav:{value:maps.stone},
       mirrorMap:shared.reflected,panel:shared.panelSize,mirrorCenter:shared.panelCenter},
     vertexShader:`
@@ -240,7 +244,8 @@ function material(shared,maps){
       uniform sampler2D veneer,stucco,trav,mirrorMap;
       uniform vec3 openings,mirrorCenter;
       uniform vec2 panel;
-      uniform float day,lamp,power,film;
+      ${uniformCode}
+      uniform float day,power,film;
       float soft(float d){return 1./(1.+d*d);}
       float periodic(float u,float stepSize){return abs(mod(u+stepSize*.5,stepSize)-.5*stepSize);}
       vec3 picture(vec2 u,bool tall){
@@ -265,6 +270,13 @@ function material(shared,maps){
         vec3 n=normalize(N),v=normalize(cameraPosition-P);
         vec2 s=P.xz*90.+vec2(500.,1174.);
         float x=s.x,y=s.y,h=P.y;
+        int spot=y>1292.&&x>810.?int(clamp(floor((y-1230.)/124.+.5),1.,3.)):x>809.?0:y<1290.?4:x<550.?5:6;
+        float sy=spot<4?1230.+124.*float(spot):spot==4?1231.:1351.;
+        int spotId=56+spot*2;
+        float pairOn=mix(sw[spotId],sw[spotId+1],smoothstep(sy-18.,sy+18.,y));
+        float wallOn=y<1465.?sw[54]:sw[55];
+        float lamp=mix(.15*(sw[8]+sw[49])+.12*(sw[51]+sw[52]+sw[53])+.10*(sw[46]+sw[47]+sw[48])+.04*pairOn,
+          .26*sw[50]+.17*(sw[54]+sw[55])+.4*pairOn,smoothstep(801.,839.,x));
         float curtain=.39+.61*openings.x;
         float crossHall=1.-smoothstep(1276.,1320.,y);
         float hall=1.-smoothstep(791.,828.,x);
@@ -279,17 +291,17 @@ function material(shared,maps){
         float ao=mix(.76,1.,smoothstep(.0,.25,min(h,2.75-h)))*wall+(1.-wall)*mix(.72,1.,smoothstep(0.,20.,border));
         float z=max(0.,abs(h-1.567)-.29);
         float sconces=soft(length(vec3(x-818.,min(abs(y-1371.),abs(y-1562.)),z*90.))/18.);
-        float cove=soft((2.72-h)/.226)*(.28+.86*soft((x-815.)/32.)+.9*soft((y-1183.)/32.)+.77*soft((y-1418.)/23.));
+        float cove=soft((2.72-h)/.226)*(.18*lamp+.86*sw[50]*soft((x-815.)/32.)+.9*sw[51]*soft((y-1183.)/32.)+.77*sw[53]*soft((y-1418.)/23.)+.63*sw[52]*soft((y-1280.)/26.));
         vec2 edge=abs(vec2(x-540.,(h-1.636)*90.))-vec2(42.,70.);
         float back=soft(length(max(edge,0.))/10.)*soft((y-1423.)/12.);
         float under=soft((y-1415.)/22.)*(1.-smoothstep(62.,75.,abs(x-532.)))*(1.-smoothstep(.14,.45,h));
         float pic=soft((x-731.)/42.)*soft((y-1280.)/18.)*soft((h-2.)/.36);
-        float pool=soft(periodic(y-1230.,124.)/43.)*soft((x-872.)/74.);
-        float globe=soft(length(vec3(x-591.,y-1241.,(h-2.4)*90.))/67.);
+        float pool=soft((y-sy)/43.)*soft((x-(spot<4?872.:spot==4?739.:spot==5?503.:600.))/74.);
+        float globe=.58*sw[8]*soft(length(vec3(x-582.,y-1237.,(h-2.27)*90.))/67.)+.42*sw[49]*soft(length(vec3(x-600.,y-1245.,(h-2.44)*90.))/67.);
         vec3 warm=vec3(1.,.688,.389);
         vec3 energy=vec3(.046,.062,.099)+ambient*sky*vec3(.75,.91,1.12)
-          +lamp*(vec3(.498,.391,.302)*diffuse+warm*(.247*pool+0.72*cove+1.52*sconces+0.88*back+.99*under+.65*pic))
-          +power*warm*.72*globe;
+          +lamp*vec3(.498,.391,.302)*diffuse+warm*(.247*pool*pairOn+.72*cove+1.52*sconces*wallOn+.88*back*sw[46]+.99*under*sw[47]+.65*pic*sw[48])
+          +warm*.72*globe;
         energy*=ao;
         float u=Q.x+.916*Q.z;
         vec2 uv=vec2(u,h);
@@ -311,7 +323,10 @@ function material(shared,maps){
           float spec=.52+.21*n.y+.32*abs(n.x)+.36*grazing+1.35*shine+.21*cos(ray.y*9.);
           c=mix(vec3(.068,.038,.024),vec3(.76,.469,.22),brass)*(.21+energy)*spec;
         }else if(id<5.5||id>13.5){
-          float lit=id<5.5&&h>2.04&&h<2.65&&x<620.&&y<1267.?power:lamp;
+          float lit;
+          if(id<5.5)lit=h>2.65?sw[spotId+(y>sy?1:0)]:x<620.?(x<593.?sw[8]:sw[49]):wallOn;
+          else if(h>2.65)lit=y>1290.?(x>811.?sw[50]:sw[53]):(y<1250.?sw[51]:sw[52]);
+          else lit=x>660.?sw[48]:h<.5?sw[47]:sw[46];
           c=(.23*energy+vec3(1.69,1.22,.746)*lit)*(.72+.28*abs(dot(n,v)));
         }else if(id<6.5){
           vec2 t=(P.xz-vec2(.015,.044))/vec2(.611,1.222);
@@ -321,7 +336,7 @@ function material(shared,maps){
           vec2 st=P.xz*.48+cell*vec2(.21,.39);
           vec3 rock=texture2D(trav,st).rgb;
           c=energy*(vec3(.291,.257,.216)+rock*.402)*(1.-.42*seam);
-          c+=warm*lamp*(.062*soft((x-818.)/4.)+.09*pow(max(.0,ray.y),4.));
+          c+=warm*(.062*sw[50]*soft((x-818.)/4.)+.09*lamp*pow(max(.0,ray.y),4.));
         }else if(id<7.5){
           bool tall=x>810.;
           vec2 q=tall?vec2((1467.-y)/51.+.5,(h-1.071)/.96):vec2((731.-x)/91.+.5,(h-1.111)/.852);

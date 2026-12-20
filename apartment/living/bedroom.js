@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {kit,V} from './passage.js?v=kitchen1';
+import {kit,V} from './passage.js?v=light3';
+import {switches,uniformCode} from './circuits.js?v=light3';
 
 // Keep the baked bedding, slats, reading strips, furniture and their contact masks.
 function clearPrint(root){
@@ -83,7 +84,7 @@ function consoleSet({box,rod,ball,line}){
 }
 function surface(s,m){
   return new T.ShaderMaterial({
-    uniforms:{power:{value:1},bulbs:s.bulbs,day:s.day,openings:s.openings,light:s.light,film:s.film,
+    uniforms:{power:{value:1},bulbs:s.bulbs,day:s.day,openings:s.openings,sw:switches,film:s.film,
       trav:{value:m.stone},wood:{value:m.wood},paper:{value:m.plaster}},
     vertexShader:`
       attribute float finishId;
@@ -96,7 +97,8 @@ function surface(s,m){
     fragmentShader:`
       varying vec3 P,N;
       varying float id;
-      uniform float bulbs[${s.bulbs.value.length}],day,light,film;
+      uniform float bulbs[${s.bulbs.value.length}],day,film;
+      ${uniformCode}
       uniform vec3 openings;
       uniform sampler2D trav,wood,paper;
       float fall(float x){return 1./(1.+x*x);}
@@ -129,11 +131,13 @@ function surface(s,m){
         float local=y<880.?bulbs[1]:bulbs[2];
         float lamp=local*fall((x-853.)/49.)*fall((abs(y-880.)-100.)/46.)*fall((h-1.37)/.79);
         float halo=exp(-14.*abs(d))*fall((x-830.)/2.);
-        float strip=fall((y-1044.)/7.)*fall((x-1091.)/9.)+fall((h-2.67)/.09)*fall((y-1113.)/11.);
+        float strip=sw[76]*fall((y-1044.)/7.)*fall((x-1091.)/9.)+sw[77]*fall((h-2.67)/.09)*fall((y-1113.)/11.);
+        strip+=sw[75]*fall((h-.63)/.07)*fall((x-1058.)/13.)*fall((y-1018.)/45.);
+        float fill=.4*sw[71]+.21*(bulbs[1]+bulbs[2])+.045*(sw[74]+sw[75]+sw[76]+sw[77]);
         vec3 warm=vec3(1.,.651,.329);
         vec3 e=vec3(.041,.054,.092)+vec3(.923,.984,1.09)*sun*(.78+.2*n.y-.26*n.z)
-          +warm*(lamp*.64+light*(2.64*halo+.64*strip))+
-          light*vec3(.39,.284,.208)*(.95+.19*n.y);
+          +warm*(lamp*.64+2.64*halo*sw[74]+.64*strip)+
+          fill*vec3(.39,.284,.208)*(.95+.19*n.y);
         float rim=pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
         float spec=pow(max(0.,dot(r,normalize(vec3(.14,.4,-.91)))),14.);
         vec3 c;
@@ -143,7 +147,7 @@ function surface(s,m){
           float polish=.57+.19*n.y+.32*cos(10.*r.y)+1.91*spec+.8*rim;
           c=(id<2.5?vec3(.096,.071,.048):vec3(.88,.524,.203))*polish*(e+.14);
         }else if(id<5.5){
-          float glow=id<4.5?local:light;
+          float glow=id<4.5?local:(y>1100.?sw[77]:x>1080.?sw[76]:sw[75]);
           c=(glow*vec3(2.9,1.92,.95)+.54*e)*(.62+.38*abs(dot(n,eye)));
         }else if(id<6.5)c=relief(q)*e;
         else if(id<7.5)c=vec3(.11,.17,.061)*e;

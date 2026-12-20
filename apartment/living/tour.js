@@ -1,14 +1,15 @@
-import {installBedroom} from './bedroom.js?v=bed1';
-import {installPassage} from './passage.js?v=kitchen1';
-import {installKitchen} from './kitchen.js?v=kitchen2';
-import {entry} from './entry.js?v=atelier10';
+import {switches,circuits,panel,switchAt} from './circuits.js?v=light3';
+import {installPassage} from './passage.js?v=light3';
+import {installBedroom} from './bedroom.js?v=light3';
+import {installKitchen} from './kitchen.js?v=light3';
+import {entry} from './entry.js?v=light3';
 import {makeGrade} from './grade.js?v=atelier10';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=hall1';
-import {surfaces} from './finish.js?v=atelier10';
+import {prepareSalon,insertSalon} from './salon.js?v=light3';
+import {surfaces} from './finish.js?v=light3';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -321,6 +322,21 @@ function notice(s){
   $('tip').textContent=s;
   timer=setTimeout(()=>$('tip').hidden=true,2200);
 }
+function setLights(indices,on){
+  for(const i of indices){
+    switches.value[i]=Number(on);
+    if(i<plan.lights.length)lamp(i,on);
+  }
+  // Legacy emitters merged in the base model take the mean of their actual bulbs.
+  for(const [base,ids] of [[7,[7,11,12]],[8,[8,49]]])
+    shared.bulbs.value[base]=ids.reduce((a,i)=>a+switches.value[i],0)/ids.length;
+  lights=switches.value.some(Boolean);
+  shared.light.value=Number(lights);
+  $('lights').classList.toggle('active',!lights);
+  $('lights').ariaLabel=$('lights').title=lights?'Выключить весь свет':'Включить весь свет';
+  repaint();
+  if(modal.open)draw();
+}
 function lamp(index,on){
   repaint();
   plan.lights[index].on=on;
@@ -337,7 +353,8 @@ function activate(id){
     d.goal=1-d.goal;
   }else if(id.startsWith('lamp')){
     const i=Number(id.slice(4));
-    lamp(i,!plan.lights[i].on);
+    setLights([i],!switches.value[i]);
+    notice(circuits[i][1]+(switches.value[i]?' · вкл':' · выкл'));
   }else if(id.startsWith('fold')||id==='sheers'){
     const pair=curtainPairs.find(group=>group.some(c=>c.id===id))||
       curtainPairs.reduce((a,b)=>{
@@ -357,7 +374,10 @@ function target(x,y){
   return ray.intersectObjects(model.children,true).find(hit=>hit.object.visible);
 }
 function action(hit){
-  const id=hit?.object.userData.action;
+  if(!hit)return null;
+  const light=switchAt(hit);
+  if(light>=0&&light<circuits.length)return 'lamp'+light;
+  const id=hit.object.userData.action;
   return id&&!['static','roof'].includes(id)?id:null;
 }
 const marks=new T.Group();
@@ -566,7 +586,7 @@ $('plan').onclick=()=>{
 };
 $('help').onclick=()=>{
   show('Как осмотреть квартиру');
-  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка управляет общим светом.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
+  content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка включает и выключает весь свет. Кнопка с ползунками открывает отдельные выключатели в каждой комнате.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
 };
 $('close').onclick=()=>modal.close();
 modal.onclick=e=>{if(e.target===modal)modal.close();};
@@ -577,12 +597,14 @@ $('time').onclick=()=>{
   $('time').ariaLabel=$('time').title=day?'Включить вечер':'Включить день';
   notice(day?'День':'Вечер');
 };
+$('circuits').onclick=()=>{
+  if(!ready)return;
+  show('Освещение');
+  panel(content,rooms,rooms.indexOf(currentRoom()),setLights);
+};
 $('lights').onclick=()=>{
-  lights=!lights;
-  shared.light.value=Number(lights);
-  plan.lights.forEach((l,i)=>lamp(i,lights));
-  $('lights').classList.toggle('active',!lights);
-  $('lights').ariaLabel=$('lights').title=lights?'Выключить свет':'Включить свет';
+  if(!ready)return;
+  setLights(circuits.map((_,i)=>i),!lights);
   notice(lights?'Свет включён':'Свет выключен');
 };
 $('use').onclick=()=>{if(viewTarget)activate(viewTarget);};
@@ -682,7 +704,7 @@ function reflectRoom(moved){
   eyeOffset.subVectors(camera.position,p);
   const distance=eyeOffset.dot(normal);
   if(distance<.06||!mirrorFrustum.intersectsBox(bounds)){lastPanel=null;return;}
-  const lightKey=[shared.light.value,Math.round(shared.day.value*40),...shared.bulbs.value,
+  const lightKey=[...switches.value,shared.light.value,Math.round(shared.day.value*40),...shared.bulbs.value,
     shared.television.value].join('/');
   if(!reflection)reflection=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
   if(moved||panel!==lastPanel||lastLight!==lightKey){
@@ -734,7 +756,7 @@ function draw(){
     }
   }
   reflectRoom(moved);
-  if(!overhead&&[rooms[0],rooms[4],rooms[5]].includes(currentRoom())&&profile>0)film(scene,camera);
+  if(!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom())&&profile>0)film(scene,camera);
   else renderer.render(scene,camera);
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
@@ -848,6 +870,13 @@ async function run(){
   installPassage(model,plan,shared,salon.entryMaps);
   installKitchen(model,shared,salon.entryMaps);
   installBedroom(model,shared,salon.entryMaps);
+  // Give the three previously ambient-only ceiling fills a visible fixture.
+  for(const [x,y] of [[365,731],[988,910],[950,1850]]){
+    const shade=new T.Mesh(new T.CylinderGeometry(.183,.178,.064,48),colors.material('led','roof'));
+    shade.position.copy(toWorld(x,y,2.766));
+    shade.userData={finish:'ceilingLamp',action:'roof',custom:true};
+    model.add(shade);
+  }
   setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
@@ -903,4 +932,3 @@ run().catch(err=>{
   $('stage').textContent='Не удалось открыть 3D. Проверьте WebGL и обновите страницу.';
   $('progress').hidden=true;
 });
-

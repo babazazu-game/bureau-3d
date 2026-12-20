@@ -1,3 +1,4 @@
+import {switches,uniformCode} from './circuits.js?v=light3';
 import * as T from 'three';
 
 const palette = {
@@ -121,7 +122,7 @@ export async function surfaces(plan,advance,maxSize=320){
     dynamicEdges:{value:[...plan.doors,...plan.curtains].map(()=>new T.Vector4())},
     reflected:{value:null},panelCenter:{value:new T.Vector3()},
     panelSize:{value:new T.Vector2()},panelRight:{value:new T.Vector3()},
-    floorMask:{value:null},occlusion:{value:null},viewport:{value:new T.Vector2()},day:{value:1},light:{value:1},bulbs:{value:plan.lights.map(()=>1)},
+    sw:switches,floorMask:{value:null},occlusion:{value:null},viewport:{value:new T.Vector2()},day:{value:1},light:{value:1},bulbs:{value:plan.lights.map(()=>1)},
     positions:{value:plan.lights.map(l=>new T.Vector3((l.x-500)/plan.scale,l.z,(l.y-1174)/plan.scale))},
     opened:{value:1}, // Compatibility with cached tour.js from the first release.
     openings:{value:new T.Vector3(1,1,1)},television:{value:0},scale:{value:plan.scale},
@@ -178,6 +179,7 @@ export async function surfaces(plan,advance,maxSize=320){
         uniform sampler2D albedo, floorMask, occlusion;
         uniform vec2 viewport;
         uniform float day,light,power,television,tiling,alpha,strength,scale;
+        ${uniformCode}
         uniform float bulbs[${plan.lights.length}];
         uniform vec3 positions[${plan.lights.length}];
         #ifdef VIEW_FINISH
@@ -443,14 +445,28 @@ export async function surfaces(plan,advance,maxSize=320){
           // switch controls the fixed strips, each shade supplies its own bounce.
           bool bedroom=px.x>824.5 && px.y<1174.;
           bool nursery=px.x>800. && px.y>1671.;
-          float baseLight=light;
-          if(bedroom)baseLight=.40*light+.30*(bulbs[1]+bulbs[2]);
-          if(nursery)baseLight=.18*light+.285*(bulbs[3]+bulbs[4])+.125*(bulbs[5]+bulbs[6]);
+          float roomFill=px.y<790.&&px.x<500.?sw[70]:px.x<500.&&px.y<1276.?
+            .16*(sw[7]+sw[11]+sw[12])+.13*sw[13]+.07*sw[16]+.08*(sw[17]+sw[18]+sw[19]+sw[20]):
+            px.x>660.&&px.x<811.&&px.y>1290.? (sw[38]+sw[39]+sw[40]+sw[41]+sw[42]+sw[43])/6.:
+            px.x>810.?.25*(sw[50]+sw[54]+sw[55])+.03125*(sw[56]+sw[57]+sw[58]+sw[59]+sw[60]+sw[61]+sw[62]+sw[63]):
+            .2*(sw[8]+sw[49]+sw[51]+sw[52]+sw[53]);
+          float baseLight=roomFill;
+          if(bedroom)baseLight=.40*sw[71]+.21*(bulbs[1]+bulbs[2])+.045*(sw[74]+sw[75]+sw[76]+sw[77]);
+          if(bedroom){
+            lit+=warm*(sw[75]*.57*exp(-.044*abs(px.x-1058.))*band(px.y-1018.,44.,17.)*(1.-smoothstep(.45,.68,h))
+              +sw[76]*.35*exp(-.082*length(px-vec2(1091.,1044.)))
+              +sw[77]*.75*exp(-.078*abs(px.y-1113.)-4.3*abs(h-2.67))*band(px.x-1006.,86.,12.));
+          }
+          if(nursery)baseLight=.18*sw[72]+.285*(bulbs[3]+bulbs[4])+.125*(bulbs[5]+bulbs[6]);
           lit+=baseLight*warm*(.115+.19*(1.-day))*(.8+.19*h);
           for(int i=0;i<${plan.lights.length};i++){
             bool bedside=i==1||i==2;
             bool child=i>=3&&i<=6;
             if(bedside!=bedroom || child!=nursery)continue;
+            if(i==7&&(px.x>502.||px.y>1280.))continue;
+            if(i==8&&(px.y<1170.||px.x<500.))continue;
+            if(i==0&&(px.x<500.||px.y>1170.))continue;
+            if(i>=9)continue;
             vec3 delta=positions[i]-P;
             float d=dot(delta,delta);
             float cosine=max(0.,dot(delta,n)*inversesqrt(d+.008));
@@ -470,15 +486,15 @@ export async function surfaces(plan,advance,maxSize=320){
           // Under-cabinet and wardrobe strip wash.
           if(px.x<320. && px.y>864. && px.y<1230. && h<1.58){
             float nearBack=exp(-.022*abs(px.x-271.));
-            lit+=light*vec3(1.,.86,.65)*nearBack*(.15+.29*smoothstep(.87,1.56,h));
+            lit+=sw[13]*vec3(1.,.86,.65)*nearBack*(.15+.29*smoothstep(.87,1.56,h));
           }
           if(px.x>679. && px.x<722. && px.y>1300. && px.y<1342.){
             float distToShelf=mod(.05-h,.43);
-            lit+=light*vec3(1.,.81,.59)*(.095+.29*exp(-7.*distToShelf));
+            lit+=sw[37+int(clamp(ceil((h-.05)/.43),1.,6.))]*vec3(1.,.81,.59)*(.095+.29*exp(-7.*distToShelf));
           }
           if(px.x<846. && px.x>809. && px.y>1426. && px.y<1535.){
             float dy=abs(abs(px.y-1472.)-11.);
-            lit+=light*vec3(1.,.77,.46)*.69*exp(-.12*dy)*band(h-1.53,.40,.34);
+            lit+=(px.y<1480.?sw[54]:sw[55])*vec3(1.,.77,.46)*.69*exp(-.12*dy)*band(h-1.53,.40,.34);
           }
           // Keep thresholds inside the partitions. A test exactly at x=935
           // flickers between two light levels on the interpolated wall face.
@@ -488,6 +504,7 @@ export async function surfaces(plan,advance,maxSize=320){
             // An opening leaf crosses the room boundary; blend its two light levels.
             vec3 hallLit=lit;
           #endif
+          float vanity=bath?sw[45]:sw[44];
           float pendant=bath?bulbs[10]:bulbs[9];
           vec3 toLamp=(bath?positions[10]:positions[9])-P;
           vec3 toMirror=vec3((1082.-px.x)/scale,1.615-h,((bath?1512.:1220.)-px.y)/scale);
@@ -500,7 +517,7 @@ export async function surfaces(plan,advance,maxSize=320){
             float spread=1./(1.+dot(portal,portal)*.56);
             float entry=.13+gap*spread*(.28+.46*max(0.,dot(n,normalize(portal))));
             lit=mix(vec3(.095,.115,.172),vec3(.279,.294,.32),day)*facing;
-            lit+=mix(warm*light*.68,vec3(.64,.68,.73)+warm*.13*light,day)*entry;
+            lit+=mix(warm*roomFill*.68,vec3(.64,.68,.73)+warm*.13*roomFill,day)*entry;
             float d2=dot(toLamp,toLamp);
             float facingLamp=max(0.,dot(n,normalize(toLamp)));
             lit+=vec3(1.,.845,.675)*pendant*(.145+.66*(.24+.76*facingLamp)/(1.+d2*.72));
@@ -508,7 +525,7 @@ export async function surfaces(plan,advance,maxSize=320){
             float border=length(max(edge,0.))+min(0.,max(edge.x,edge.y));
             float halo=exp(-6.5*abs(border)-9.*abs(toMirror.x));
             float source=max(0.,dot(n,normalize(toMirror)));
-            lit+=vec3(1.,.894,.77)*light*(.075+.78*halo+
+            lit+=vec3(1.,.894,.77)*vanity*(.075+.78*halo+
               (.13+.41*source)/(1.+1.65*dot(toMirror,toMirror)));
           }
           #ifdef VENEER_DOOR
@@ -516,7 +533,7 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           if(px.x>828. && px.x<900. && px.y>720. && px.y<1040.){
             vec2 edge=vec2(px.x-831.74,abs(px.y-880.)-78.4);
-            lit+=vec3(1.,.74,.46)*light*.48*exp(-.111*length(edge))*band(h-1.425,.905,.23);
+            lit+=vec3(1.,.74,.46)*(px.y<880.?sw[36]:sw[37])*.48*exp(-.111*length(edge))*band(h-1.425,.905,.23);
           }
           // Four recessed downlights in the living room (arena.py).
           if(px.x>500. && px.x<820. && px.y<1169.){
@@ -524,12 +541,12 @@ export async function surfaces(plan,advance,maxSize=320){
             float fall=max(.04,2.77-h);
             float cone=dot(nearestSpot,nearestSpot)/(.07+fall*fall);
             float beam=exp(-2.35*cone)*(.65+.35*max(0.,n.y));
-            lit+=vec3(1.,.84,.63)*light*beam*(.055+.27*(1.-day));
+            lit+=vec3(1.,.84,.63)*sw[24+(px.x>662.?1:0)+(px.y>885.?2:0)]*beam*(.055+.27*(1.-day));
           }
           // Recessed strip below the floating cabinet, 1.98 m long.
           float strip=step(px.x,819.)*band(px.y-891.,91.,24.)*exp(-abs(px.x-786.)*.039);
-          lit+=light*vec3(1.,.65,.32)*strip*(1.-smoothstep(.10,.29,h))*(.40+.40*(1.-day));
-          lit+=warm*light*pool(vec3(-.89,1.5,-2.36),vec3(.68,.57,1.1))*(.41-.15*day);
+          lit+=sw[31]*vec3(1.,.65,.32)*strip*(1.-smoothstep(.10,.29,h))*(.40+.40*(1.-day));
+          lit+=warm*sw[7]*pool(vec3(-.89,1.5,-2.36),vec3(.68,.57,1.1))*(.41-.15*day);
           float contact=texture2D(floorMask,px/vec2(1200.,2100.)).r;
           #ifdef STATIC_VOLUME
             contact=mix(contact,1.,.46);
@@ -699,7 +716,7 @@ export async function surfaces(plan,advance,maxSize=320){
             }else col=skyline(-eye);
           #endif
           #ifdef VOILE_FINISH
-            col=mix(vec3(.12,.14,.21)+vec3(.21,.15,.10)*light,vec3(.96,.96,.95),day)*(.82+.18*abs(n.z));
+            col=mix(vec3(.12,.14,.21)+vec3(.21,.15,.10)*baseLight,vec3(.96,.96,.95),day)*(.82+.18*abs(n.z));
           #endif
           #ifdef GLOW_FINISH
             float edge=abs(dot(n,eye));
@@ -709,7 +726,13 @@ export async function surfaces(plan,advance,maxSize=320){
             col=mix(col,shade,power);
           #endif
           #ifdef LED_FINISH
-            col=mix(col,vec3(1.,.91,.72),light);
+            float diode=baseLight;
+            if(h>2.69)diode=px.y>1671.?sw[72]:px.x>825.?sw[71]:sw[70];
+            else if(px.x>1077.&&px.y>1190.)diode=vanity;
+            else if(px.x>965.&&px.x<989.&&abs(px.y-1443.4)<1.4)diode=sw[73];
+            else if(px.x>826.&&px.y<1050.)diode=px.y<880.?sw[36]:sw[37];
+            else if(px.x>679.&&px.x<722.&&px.y>1299.)diode=sw[int(clamp(37.+floor((h-.05)/.43+.5),38.,43.))];
+            col=mix(col*.52,vec3(1.,.91,.72),diode);
           #endif
           #ifdef MIRROR_FINISH
             vec3 local=P-panelCenter;
@@ -740,7 +763,7 @@ export async function surfaces(plan,advance,maxSize=320){
               float blur=.025+.095*abs(travel);
               float frame=length(max(hitEdge,0.))+min(0.,max(hitEdge.x,hitEdge.y));
               float ribbon=exp(-abs(frame)/blur)*smoothstep(.0,.24,bounce.x);
-              col+=spec*(pendant*bulb+light*ribbon*.73);
+              col+=spec*(pendant*bulb+vanity*ribbon*.73);
               #if defined(BRASS_FINISH) || defined(METAL_FINISH)
                 col+=spec*lit*(.21+.36*smoothstep(.22,.38,bounce.y)-.19*band(bounce.y+.1,.09,.08));
               #endif
@@ -851,4 +874,3 @@ export async function surfaces(plan,advance,maxSize=320){
   }
   return {material,common,contactMap,loadStone};
 }
-
