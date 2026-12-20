@@ -9,7 +9,7 @@ function unfit(root){
     const {action,finish,custom,salon}=o.userData;
     if(!o.isMesh||custom||salon)continue;
     if(action==='lamp7'){root.remove(o);continue}
-    if(action!=='static'||!['oak','walnut','stone','led','bone','metal','brass','moss','glass','screen','ink','cream','ceramic','taupe'].includes(finish))continue;
+    if(action!=='static'||!['oak','walnut','stone','led','bone','metal','brass','moss','glass','screen','ink','cream','ceramic','taupe','welt'].includes(finish))continue;
     const geo=o.geometry,idx=geo.index.array,p=geo.attributes.position;
     const keep=[];
     for(let i=0;i<idx.length;i+=3){

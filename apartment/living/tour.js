@@ -1,5 +1,5 @@
 import {installPassage} from './passage.js?v=kitchen1';
-import {installKitchen} from './kitchen.js?v=kitchen1';
+import {installKitchen} from './kitchen.js?v=kitchen2';
 import {entry} from './entry.js?v=atelier10';
 import {makeGrade} from './grade.js?v=atelier10';
 let film;
