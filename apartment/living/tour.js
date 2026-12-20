@@ -1,3 +1,4 @@
+import {installBedroom} from './bedroom.js?v=bed1';
 import {installPassage} from './passage.js?v=kitchen1';
 import {installKitchen} from './kitchen.js?v=kitchen2';
 import {entry} from './entry.js?v=atelier10';
@@ -846,6 +847,7 @@ async function run(){
   entry(model,plan,shared,salon.entryMaps);
   installPassage(model,plan,shared,salon.entryMaps);
   installKitchen(model,shared,salon.entryMaps);
+  installBedroom(model,shared,salon.entryMaps);
   setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
