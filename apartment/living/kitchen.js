@@ -1,6 +1,6 @@
-import {switches,uniformCode} from './circuits.js?v=light3';
+import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
-import {kit,V} from './passage.js?v=light3';
+import {kit,V} from './passage.js?v=rooms1';
 
 // Coordinates use the same 90 units/m and heights in metres as the hall.
 // Keep the shell, glazing, doors, floor, skirtings and all collision rectangles.

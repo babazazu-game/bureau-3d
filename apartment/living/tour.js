@@ -1,15 +1,16 @@
-import {switches,circuits,panel,switchAt} from './circuits.js?v=light3';
-import {installPassage} from './passage.js?v=light3';
-import {installBedroom} from './bedroom.js?v=light3';
-import {installKitchen} from './kitchen.js?v=light3';
-import {entry} from './entry.js?v=light3';
+import {furnishPlan,installRooms} from './rooms.js?v=rooms1';
+import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
+import {installPassage} from './passage.js?v=rooms1';
+import {installBedroom} from './bedroom.js?v=rooms1';
+import {installKitchen} from './kitchen.js?v=rooms1';
+import {entry} from './entry.js?v=rooms1';
 import {makeGrade} from './grade.js?v=atelier10';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=light3';
-import {surfaces} from './finish.js?v=light3';
+import {prepareSalon,insertSalon} from './salon.js?v=rooms1';
+import {surfaces} from './finish.js?v=rooms1';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -38,13 +39,13 @@ const rooms=[
   ['Гостиная','18,49',684,1121,0,[500,665,819,1175]],
   ['Кухня','13,64',434,1175,.48,[236,793,500,1280]],
   ['Спальня','16,12',1016,1076,.61,[819,665,1100,1175]],
-  ['Детская','12,18',945,1706,-3.13,[800,1668,1100,2015]],
+  ['Детская','12,18',887,1705,-2.71,[800,1668,1100,2015]],
   ['Холл','8,08',605,1218,2.795,[401,1175,810,1440]],
   ['Коридор','6,76',867,1630,0,[810,1175,930,1668]],
-  ['Гардеробная','2,16',720,1401,-.19,[660,1290,810,1435]],
-  ['Ванная','4,00',964,1487,-1.86,[930,1397,1100,1623]],
-  ['Санузел','2,84',959,1210,-1.94,[930,1175,1100,1336]],
-  ['Лоджия','2,72',309,751,-1.29,[240,666,500,793]]
+  ['Гардеробная','2,16',688,1368,-1.70,[660,1290,810,1435]],
+  ['Ванная','4,00',958,1467,-2.11,[930,1397,1100,1623]],
+  ['Санузел','2,84',960,1203,-2.24,[930,1175,1100,1336]],
+  ['Лоджия','2,72',333,749,-1.38,[240,666,500,793]]
 ];
 const canvas=$('scene'),modal=$('modal'),content=$('content');
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,1,.025,50);
@@ -528,7 +529,7 @@ function enter(room){
   if(overhead)selectView(lastInterior);
   player=[room[2],room[3]];
   yaw=room[4];
-  pitch=room===rooms[7]||room===rooms[8]?-.36:room===rooms[9]?-.31:-.12;
+  pitch=room===rooms[7]||room===rooms[8]?-.36:room===rooms[9]||room===rooms[3]?-.22:-.12;
   clearMeasure();
   modal.close();
   orient();
@@ -682,6 +683,7 @@ function setupPanels(){
   for(const [room,x,y,h,w,height,side] of [
     [0,802.85,890,1.32,132,.80,true],
     [4,540,1419.25,1.635,78,1.47,false],
+    [6,797.45,1384,1.165,62,2.01,true],
     [7,1081.6,1512,1.615,67,1.03,true],
     [8,1081.6,1220,1.615,41,1.03,true]
   ]){
@@ -694,7 +696,9 @@ function setupPanels(){
   }
 }
 function reflectRoom(moved){
-  const panel=!overhead&&panels.get(currentRoom());
+  // The dressing mirror is visible from the entry hall as well.
+  const inDoorway=player[0]>575&&player[0]<664&&player[1]>1310&&player[1]<1410&&camera.getWorldDirection(eyeOffset).x>.42;
+  const panel=!overhead&&panels.get(inDoorway?rooms[6]:currentRoom());
   shared.reflected.value=null;
   shared.panelSize.value.set(0,0);
   const screen=panel===panels.get(rooms[0]);
@@ -855,6 +859,7 @@ async function run(){
   advance();
   plan.circles.push([771,1104,18]);
   plan.furniture.push([692,690,783,759],[532,714,570,752]);plan.lights[0].z=.958;
+  furnishPlan(plan);
   obstacles=[...plan.walls,...plan.furniture,[811,1359,823,1383],[811,1550,823,1574],[678,1280,784,1288],[811,1434,818,1500]];
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
@@ -870,6 +875,7 @@ async function run(){
   installPassage(model,plan,shared,salon.entryMaps);
   installKitchen(model,shared,salon.entryMaps);
   installBedroom(model,shared,salon.entryMaps);
+  installRooms(model);
   // Give the three previously ambient-only ceiling fills a visible fixture.
   for(const [x,y] of [[365,731],[988,910],[950,1850]]){
     const shade=new T.Mesh(new T.CylinderGeometry(.183,.178,.064,48),colors.material('led','roof'));

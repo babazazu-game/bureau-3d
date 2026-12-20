@@ -1,4 +1,4 @@
-import {switches,uniformCode} from './circuits.js?v=light3';
+import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
 
 const palette = {
@@ -445,6 +445,30 @@ export async function surfaces(plan,advance,maxSize=320){
           // switch controls the fixed strips, each shade supplies its own bounce.
           bool bedroom=px.x>824.5 && px.y<1174.;
           bool nursery=px.x>800. && px.y>1671.;
+          #ifdef SAGE_FINISH
+            if(bedroom)surface*=vec3(.26,.45,.50);
+          #endif
+          #ifdef MOSS_FINISH
+            if(bedroom&&h>.55&&h<.95&&px.x>864.&&px.x<896.)surface=vec3(.745,.426,.261)*(.53+grain);
+          #endif
+          #ifdef TAUPE_FINISH
+            if(bedroom)surface*=vec3(.41,.798,.989);
+          #endif
+          #ifdef CREAM_FINISH
+            if(bedroom&&px.x>952.&&px.x<999.&&h>.29&&h>.48-.22*smoothstep(942.,951.,abs(px.y-880.)+880.))surface*=vec3(.83,.536,.365);
+          #endif
+          #ifdef CURTAIN_FINISH
+            if(bedroom)surface*=vec3(.57,.79,.85);
+            if(nursery)surface*=vec3(1.21,1.03,.91);
+          #endif
+          #ifdef OAK_FINISH
+            if(nursery)surface=mix(surface,vec3(.96,.819,.652),.43);
+          #endif
+          if(px.x<474.&&px.y<790.)lit+=warm*sw[78]*.69/(1.+4.*dot(P-vec3(-.433,1.414,-4.933),P-vec3(-.433,1.414,-4.933)));
+          if(px.x>660.&&px.x<803.&&px.y>1298.&&px.y<1426.)
+            lit+=warm*sw[79]*(.164+.48*exp(-.042*abs(px.x-798.)));
+          if(px.y>1110.&&px.y<1280.&&px.x<470.)
+            lit+=warm*sw[13]*.212*smoothstep(1110.,1210.,px.y)*(1.-smoothstep(370.,470.,px.x))*(1.-smoothstep(1260.,1280.,px.y));
           float roomFill=px.y<790.&&px.x<500.?sw[70]:px.x<500.&&px.y<1276.?
             .16*(sw[7]+sw[11]+sw[12])+.13*sw[13]+.07*sw[16]+.08*(sw[17]+sw[18]+sw[19]+sw[20]):
             px.x>660.&&px.x<811.&&px.y>1290.? (sw[38]+sw[39]+sw[40]+sw[41]+sw[42]+sw[43])/6.:
@@ -518,6 +542,8 @@ export async function surfaces(plan,advance,maxSize=320){
             float entry=.13+gap*spread*(.28+.46*max(0.,dot(n,normalize(portal))));
             lit=mix(vec3(.095,.115,.172),vec3(.279,.294,.32),day)*facing;
             lit+=mix(warm*roomFill*.68,vec3(.64,.68,.73)+warm*.13*roomFill,day)*entry;
+            float niche=(bath?sw[80]:sw[81])*exp(-.022*abs(px.y-(bath?1610.:1323.)));
+            lit+=vec3(1.,.852,.71)*niche*(.26+.29*exp(-3.*abs(h-(bath?2.24:2.40))));
             float d2=dot(toLamp,toLamp);
             float facingLamp=max(0.,dot(n,normalize(toLamp)));
             lit+=vec3(1.,.845,.675)*pendant*(.145+.66*(.24+.76*facingLamp)/(1.+d2*.72));
@@ -651,11 +677,11 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           #if defined(TAUPE_FINISH) || defined(ROSE_FINISH) || defined(SAGE_FINISH) || defined(CREAM_FINISH) || defined(SAND_FINISH)
             // Fine warp and weft are filtered away as the camera backs up.
-            if((bedroom||nursery)&&h>.245&&h<1.12){
+            if((bedroom||nursery)&&h>.245&&(h<1.12||nursery&&px.x>1000.&&h<2.18)){
               vec2 warp=coord*vec2(1430.,1620.);
               vec2 envelope=1.-smoothstep(vec2(.9),vec2(3.),fwidth(warp));
               col*=1.+.047*dot(sin(warp),envelope);
-              col*=.89+.11*max(0.,n.y)+.039*max(0.,n.x);
+              col*=mix(1.,.89+.11*max(0.,n.y)+.039*max(0.,n.x),smoothstep(.245,.38,h)*(1.-smoothstep(.91,1.12,h)));
               // Short contact shadows where the pillows meet the fitted sheet.
               if(h<.50 && n.y>.7){
                 float tuck=bedroom?band(px.x-854.,15.,10.)*band(px.y-880.,58.,13.):
@@ -723,7 +749,7 @@ export async function surfaces(plan,advance,maxSize=320){
             float diffuse=.74+.26*smoothstep(.0,.95,edge);
             vec3 shade=vec3(1.19,.953,.688)*diffuse;
             if(n.y<-.5)shade=vec3(1.52,1.29,.96);
-            col=mix(col,shade,power);
+            col=mix(col,shade,${lampIndex>=78?'sw['+lampIndex+']':'power'});
           #endif
           #ifdef LED_FINISH
             float diode=baseLight;
@@ -736,7 +762,7 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           #ifdef MIRROR_FINISH
             vec3 local=P-panelCenter;
-            if(panelSize.x>0. && length(local)<1. && abs(dot(n,panelRight))<.3 && abs(n.y)<.3){
+            if(panelSize.x>0. && length(local)<1.13 && abs(dot(n,panelRight))<.3 && abs(n.y)<.3){
               vec2 uv=.5+vec2(dot(local,panelRight),local.y)/panelSize;
               col=texture2D(reflected,uv).rgb*vec3(.92,.95,.96)+lit*.045;
             }else col+=lit*.23*max(0.,eye.x*.46+eye.z*.55+.5);
@@ -790,16 +816,61 @@ export async function surfaces(plan,advance,maxSize=320){
             col=smoked*lit;
           #endif
           #if defined(TILE_FINISH) || defined(LIME_FINISH)
-            // Match joints across adjacent wet-room walls with a shared origin.
-            if(wet && px.x>934.){
-              float y0=px.y<1360.?1179.:1402.;
-              vec2 uv=(px-vec2(935.,y0))/scale;
-              if(abs(n.y)<.5)uv=vec2(abs(n.x)>.5?uv.y:uv.x,h);
-              vec2 size=abs(n.y)<.5?vec2(1.2,.6):vec2(.6);
-              vec2 dist=abs(fract(uv/size+.5)-.5)*size;
-              vec2 aa=max(fwidth(uv),vec2(.0002));
-              vec2 seam=(1.-smoothstep(vec2(.00065),.00095+aa*.55,dist))*min(vec2(1.),.002/aa);
-              col*=1.-.21*max(seam.x,seam.y);
+            bool bar=px.x<365.&&px.x>285.&&px.y>1228.&&px.y<1232.&&h>.944;
+            if((wet&&px.x>934.&&h<2.799)||bar){
+              // Polished large format limestone and narrow glazed accent tiles.
+              // Trace the reflected ray to the mirror surround and the cove strip.
+              float end=bath?1617.:1330.;
+              bool wall=abs(n.y)<.5;
+              bool accent=bar||(wall&&(px.y>end-1.1||(!bath&&px.x>1084.&&px.y>1250.)));
+              vec2 uv=(px-vec2(935.,bath?1402.:1179.))/scale;
+              if(wall)uv=vec2(abs(n.x)>.5?uv.y:uv.x,h);
+              vec2 size=accent?vec2(.074,.296):wall?vec2(.84,1.20):vec2(.60);
+              vec2 q=uv/size+vec2(.5,.03);
+              vec2 cell=floor(q),p=(fract(q)-.5)*size;
+              vec2 d=.5*size-abs(p);
+              vec2 aa=max(fwidth(uv),vec2(.00015));
+              vec2 seam=(1.-smoothstep(vec2(.00075),.0014+.55*aa,d))*min(vec2(1.),.0027/aa);
+              float grout=max(seam.x,seam.y);
+              float seed=fract(sin(dot(cell,vec2(32.14,72.91)))*356.27);
+              vec3 stoneTex=texture2D(albedo,uv*.58+seed*.55).rgb;
+              vec3 base=vec3(.93,.911,.863)*(.82+.22*stoneTex.r);
+              float vein=sin(uv.x*5.3+uv.y*3.4+2.3*stoneTex.r+sin(uv.y*3.7+uv.x*.9)+.24*sin(uv.x*12.));
+              base-=vec3(.124,.127,.112)*exp(-31.*abs(vein))*(.3+.7*seed);
+              if(!wall)base*=.79;
+              if(accent){
+                vec3 pigment=bar?vec3(.24,.37,.273):bath?vec3(.157,.324,.393):vec3(.22,.424,.347);
+                base=pigment*(.78+.34*seed+.15*cos(74.*p.x)+.14*stoneTex.r);
+              }
+              vec2 tilt=sign(p)*exp(-d*285.)*(accent?.24:.08);
+              if(accent)tilt+=vec2(.038*sin(uv.x*87.)+.04*(seed-.5),.021*sin(uv.y*27.+uv.x*5.));
+              vec3 normal=normalize(n+(wall?(abs(n.x)>.5?vec3(0.,tilt.y,tilt.x):vec3(tilt,0.)):vec3(tilt.x,0.,tilt.y)));
+              vec3 r=reflect(-eye,normal);
+              float fresnel=pow(1.-clamp(dot(eye,normal),0.,1.),3.);
+              vec3 polish=vec3(0.);
+              float glaze=accent?1.:.68;
+              if(bar){
+                polish+=vec3(1.,.78,.51)*sw[13]*.28*exp(-11.*abs(r.y-.33));
+                polish+=day*vec3(.095,.137,.132)*band(r.x,.33,.1)*band(r.y,.48,.05);
+              }else{
+                float t=toMirror.x/max(.001,r.x);
+                vec2 edge=abs(r.zy*t-toMirror.zy)-vec2(mirrorHalf,.515);
+                float border=length(max(edge,0.))+min(max(edge.x,edge.y),0.);
+                float softness=.015+.035*abs(t);
+                float halo=exp(-abs(border)/softness)*smoothstep(.02,.19,r.x);
+                float spot=max(0.,dot(r,normalize(toLamp)));
+                float stripZ=bath?2.245:2.404;
+                float rayT=(stripZ-h)/max(.01,r.y);
+                vec2 atStrip=px+scale*rayT*r.xz;
+                float strip=band(atStrip.y-(end-8.),1.6,5.)*band(atStrip.x-(bath?1011.:1046.),bath?74.:38.,5.)*step(.01,r.y)*step(0.,rayT);
+                float power=bath?sw[80]:sw[81];
+                polish=vec3(1.,.88,.723)*(pendant*(.81*pow(spot,148.)+.28*pow(spot,19.))
+                  +.69*halo*vanity+.91*strip*power);
+                polish+=lit*(.09+.19*fresnel)*(.53+.47*cos(r.y*15.+r.x*4.));
+                if(accent)polish+=vec3(1.,.853,.68)*power*.41*exp(-5.*abs(h-stripZ))*band(px.x-(bath?1011.:1046.),bath?76.:38.,6.);
+              }
+              vec3 glazeColor=lit*base+polish*glaze*(.75+.47*fresnel);
+              col=mix(glazeColor,lit*(accent?vec3(.61,.61,.55):vec3(.57,.55,.51)),grout)*ao;
             }
           #endif
           #ifdef CERAMIC_FINISH
@@ -824,7 +895,7 @@ export async function surfaces(plan,advance,maxSize=320){
             #ifdef STATIC_VOLUME
               vec3 probe=(P+n*.075-vec3(-3.3,-.2,-6.1))/vec3(10.4,3.2,16.);
               float density=texture(baked,probe.xzy).r;
-              col*=1.-.38*smoothstep(.29,.77,density);
+              if(!nursery||px.x>988.||px.y>1925.)col*=1.-.38*smoothstep(.29,.77,density);
               #if defined(FLOOR_FINISH) || defined(TILE_FINISH) || defined(RUG_FINISH)
                 if(h<.06 && n.y>.8){
                   float nearest=400.;

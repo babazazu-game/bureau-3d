@@ -1,4 +1,4 @@
-import {switches,uniformCode} from './circuits.js?v=light3';
+import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
 
 // Plan units are 1/90 m. Each action is a single batch, including door hardware.
@@ -123,6 +123,11 @@ function architecture(b,returnX){
     box('bronze',x+(x<684?2.98:-2.98),1181.66,.004,.42,.21,2.202);
   }
   for(const x of [820,916.9])box('walnut',x,1665,.005,x<855?17:11.6,1.68,2.245);
+  // Continuous inside corner from the bedroom architrave to the WC.
+  box('walnut',921.39,1180.27,.003,3.79,2.48,2.741);
+  box('walnut',921.66,1186.15,.003,2.56,9.28,2.741);
+  box('bronze',920.22,1181.73,.003,.51,.53,2.741);
+  box('gold',920.04,1181.83,.019,.22,.22,2.711);
   // Flush entry cladding with a pull, a peephole and fluted jambs.
   box('walnut',418.6,1356,.012,4.8,92.8,2.222);
   box('bronze',422,1356,.009,2.3,93,.013);

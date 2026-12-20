@@ -1,6 +1,6 @@
 import * as T from 'three';
-import {kit,V} from './passage.js?v=light3';
-import {switches,uniformCode} from './circuits.js?v=light3';
+import {kit,V} from './passage.js?v=rooms1';
+import {switches,uniformCode} from './circuits.js?v=rooms1';
 
 // Keep the baked bedding, slats, reading strips, furniture and their contact masks.
 function clearPrint(root){
@@ -103,22 +103,20 @@ function surface(s,m){
       uniform sampler2D trav,wood,paper;
       float fall(float x){return 1./(1.+x*x);}
       vec3 relief(vec2 q){
-        float a=max(.0006,fwidth(q.x));
-        float grain=texture2D(paper,q*2.).r;
-        vec3 c=vec3(.86,.704,.51);
-        float sun=length(q-vec2(.169,.236));
-        c=mix(c,vec3(.73,.267,.098),1.-smoothstep(.137-a,.137+a,sun));
-        for(int i=0;i<5;i++){
-          float k=float(i);
-          float y=.098-.119*k+.116*sin(q.x*4.6+1.91*k)+.025*cos(q.x*13.+k)+.008*sin(q.x*35.+k);
-          float d=q.y-y;
-          vec3 tone=i==0?vec3(.63,.421,.242):i==1?vec3(.42,.229,.129):
-            i==2?vec3(.258,.268,.184):i==3?vec3(.092,.155,.123):vec3(.048,.076,.071);
-          c*=1.-.33*exp(-42.*abs(d));
-          c=mix(c,tone,1.-smoothstep(-a,a,d));
-          if(i==2||i==4)c=mix(c,vec3(1.,.643,.214),1.-smoothstep(.002,.002+a,abs(d+.012)));
+        // Moon over a brushed brass horizon, inlaid on blue-black plaster.
+        float grain=texture2D(paper,q*1.7).r;
+        float d=length(q-vec2(.07,.103));
+        vec3 c=mix(vec3(.026,.058,.092),vec3(.075,.189,.22),.5-q.y);
+        float cloud=texture2D(trav,q*1.2).r;
+        vec3 moon=vec3(.98,.761,.44)*(.58+.68*cloud);
+        c=mix(c,moon,1.-smoothstep(.265,.268,d));
+        float a=max(.001,fwidth(q.y));
+        for(int i=0;i<12;i++){
+          float f=float(i);
+          float y=-.153-.027*f+.068*cos(6.*q.x+f*.16)+.048*sin(q.x*10.-.11*f);
+          c=mix(c,vec3(.86,.51,.203),1.-smoothstep(.001,.002+a,abs(q.y-y)));
         }
-        return c*(.84+.29*grain);
+        return c*(.85+.23*grain);
       }
       void main(){
         vec3 n=normalize(N),eye=normalize(cameraPosition-P),r=reflect(-eye,n);
@@ -136,13 +134,13 @@ function surface(s,m){
         float fill=.4*sw[71]+.21*(bulbs[1]+bulbs[2])+.045*(sw[74]+sw[75]+sw[76]+sw[77]);
         vec3 warm=vec3(1.,.651,.329);
         vec3 e=vec3(.041,.054,.092)+vec3(.923,.984,1.09)*sun*(.78+.2*n.y-.26*n.z)
-          +warm*(lamp*.64+2.64*halo*sw[74]+.64*strip)+
+          +warm*(lamp*.64+1.46*halo*sw[74]+.64*strip)+
           fill*vec3(.39,.284,.208)*(.95+.19*n.y);
         float rim=pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
         float spec=pow(max(0.,dot(r,normalize(vec3(.14,.4,-.91)))),14.);
         vec3 c;
         if(id<.5)c=(vec3(.074,.029,.013)+texture2D(wood,uv.yx*vec2(.45,.71)).rgb*vec3(.37,.219,.13))*e;
-        else if(id<1.5)c=(.51*texture2D(trav,uv*.67).rgb+vec3(.324,.261,.198))*e;
+        else if(id<1.5)c=(.093*texture2D(trav,uv*.67).rgb+vec3(.019,.088,.103))*e;
         else if(id<3.5){
           float polish=.57+.19*n.y+.32*cos(10.*r.y)+1.91*spec+.8*rim;
           c=(id<2.5?vec3(.096,.071,.048):vec3(.88,.524,.203))*polish*(e+.14);
