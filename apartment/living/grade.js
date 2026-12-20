@@ -58,10 +58,11 @@ export function makeGrade(renderer,common){
  const ao1=new T.WebGLRenderTarget(2,2,{depthBuffer:false});
  const ao2=ao1.clone();
  const material=new T.ShaderMaterial({depthTest:false,depthWrite:false,
-  uniforms:{tAO:{value:ao1.texture},tColor:{value:rt.texture},day:common.day,uRes:{value:size},lamp:common.light},
+  uniforms:{tAO:{value:ao1.texture},tColor:{value:rt.texture},inSalon:{value:0},day:common.day,uRes:{value:size},lamp:common.light},
   vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`varying vec2 vUv;
    uniform sampler2D tColor,tAO;
+   uniform float inSalon;
    uniform vec2 uRes;
    uniform float day,lamp;
    float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -91,7 +92,7 @@ vec3 tonemap(vec3 c, float P){
    void main(){
     vec3 c=texture2D(tColor,vUv).rgb;
     float ao=texture2D(tAO,vUv).r;
-    c*=mix(1.,ao,.78*(1.-smoothstep(.55,.93,luma(c))));
+    c*=mix(1.,ao,mix(.78,.44,inSalon)*(1.-smoothstep(.55,.93,luma(c))));
     vec3 bloom=glow(2.5)*.18+glow(4.)*.35+glow(5.8)*.32+glow(7.)*.15;
     c=c*(1.-.09*smoothstep(.45,.9,luma(c)))+.24*bloom;
     vec2 q=vUv-.5;
@@ -103,7 +104,7 @@ vec3 tonemap(vec3 c, float P){
     c=mix(vec3(luma(c)),c,1.045);
     c=tonemap(max(c,vec3(0.)),1.12);
     c=srgb(c)+vec3(.011,.017,.023)*(1.-smoothstep(.014,.18,l));
-    c+=(hash(gl_FragCoord.xy)-.5)*.008;
+    c+=(hash(gl_FragCoord.xy)-.5)*.008*(1.-inSalon);
     gl_FragColor=vec4(c,1.);
    }`});
  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),material);
@@ -114,6 +115,8 @@ vec3 tonemap(vec3 c, float P){
    uniforms:{tAO:{value:null},uDir:{value:new T.Vector2()}}});
  function pass(m,dst){mesh.material=m;renderer.setRenderTarget(dst);renderer.render(scene,camera);}
  return (world,eye)=>{
+   const {x,z}=eye.position;
+   material.uniforms.inSalon.value=Number(x>.04&&x<3.57&&z<0&&z>-5.65);
    renderer.getDrawingBufferSize(size);rt.setSize(size.x,size.y);
    renderer.setRenderTarget(rt);common.film.value=1;
    try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null);common.film.value=0;}

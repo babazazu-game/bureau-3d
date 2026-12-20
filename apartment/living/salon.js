@@ -2,8 +2,8 @@ import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
 import {weaveNormal,captureEnv} from './dawn.js';
 
 async function salonModel(){
-  const blocks=await Promise.all(Array.from({length:6},async (_,i)=>{
-    const r=await fetch('living/mesh'+i+'.bin');
+  const blocks=await Promise.all(Array.from({length:8},async (_,i)=>{
+    const r=await fetch('living/mesh'+i+'.bin?v=atelier10');
     if(!r.ok)throw Error('Ошибка загрузки гостиной '+i);
     return r.arrayBuffer();
   }));
@@ -56,11 +56,11 @@ export async function prepareSalon(){
   const url=n=>['white_stucco','natural_walnut_veneer','laminate_floor_02'].includes(n)?n+'.jpg':'living/'+n+'.webp';
   const loader=new T.TextureLoader(), maps=new Map();
   const source=async name=>{
-    if(!maps.has(name)) maps.set(name,loader.loadAsync(name+'?r=salon4'));
+    if(!maps.has(name)) maps.set(name,loader.loadAsync(name+'?r=atelier10'));
     return maps.get(name);
   };
   const [desc,sun,warm,reading,probe,skyline]=await Promise.all([
-    fetch('living/salon.json?r=salon4').then(r=>r.json()),...['sky.webp','warm.webp','lamp.webp','salon_probe.jpg','astana.webp'].map(n=>source('living/'+n))
+    fetch('living/salon.json?r=atelier10').then(r=>r.json()),...['sky.webp','warm.webp','lamp.webp','salon_probe.jpg','astana.webp'].map(n=>source('living/'+n))
   ]);
   const list=new Set();
   for(const m of Object.values(desc))for(const k of [m.map,m.normal,m.roughnessMap])if(k)list.add(url(k));
@@ -82,7 +82,8 @@ export async function prepareSalon(){
     return t;
   };
   const surfaces=[],geometry=await geometryJob;
-  return {skyline,geometry,reflect(renderer,scene){
+  const entryMaps={wood:get(desc.walnut.map,desc.walnut,true),plaster:get(desc.lime.map,desc.lime,true),stone:get(desc.stone.map,desc.stone,true)};
+  return {skyline,geometry,entryMaps,reflect(renderer,scene){
     if(!renderer.extensions.has('EXT_color_buffer_float')||!renderer.extensions.has('OES_texture_float_linear'))return;
     const env=captureEnv(renderer,scene,new T.Vector3(1.844,1.41,-3.122),new T.Vector3(.07,0,-5.6),new T.Vector3(3.47,2.8,-.05),128);
     for(const m of surfaces){m.envMap=env.target.texture;m.needsUpdate=true;}
@@ -96,26 +97,32 @@ export async function prepareSalon(){
       side:['curtain','leaf','olive','sage','ivory','coffee','clay','sand','cedar','ochre','earth'].includes(finish)?T.DoubleSide:T.FrontSide
     });
     surfaces.push(m);
-    if(m.normalMap)m.normalScale.set(.38,-.38);
+    if(m.normalMap)m.normalScale.set(.23,-.23);
+    if(finish==='floor'){
+      m.map=entryMaps.wood;m.roughness=.53;
+    }
+    if(finish==='lime')m.color.set('#fff3dc');
+    if(finish==='curtain')m.color.set('#c5ac94');
     if(fabric){
       m.normalMap=weaveNormal(.48,1.9,72).clone();
       const rep=finish==='rug'?3.8:finish==='curtain'?6.5:5.1;
       m.normalMap.repeat.set(rep,rep);m.normalMap.needsUpdate=true;
-      m.normalScale.set(.42,.42);
+      m.normalScale.set(.32,.32);
     }
     if(finish==='caramel'||finish==='cream'){m.map=null;m.bumpMap=null;}
     if(finish==='foil'){m.roughness=.65;m.metalness=.45;}
-    if(finish==='walnut'){m.color.multiplyScalar(.73);m.roughness=.43;}
+    if(finish==='caramel')m.color.set('#b9623f');
+    if(finish==='walnut'){m.color.set('#906644');m.roughness=.48;}
     if(finish==='stone')m.color.set('#eee8df');
-    if(finish==='sofa')m.color.set('#f0e8dc');
-    if(finish==='moss')m.color.set('#656c45');
+    if(finish==='sofa')m.color.set('#faecd9');
+    if(finish==='moss')m.color.set('#69704b');
     if(m.map&&!m.normalMap){
-      m.bumpMap=m.map;m.bumpScale=fabric?.0018:.0009;
+      m.bumpMap=m.map;m.bumpScale=fabric?.0007:.00018;
     }
     const power={value:1},local=action==='lamp0';
     m.uniforms={power};
     const emit=d.emit||[0,0,0,0];
-    m.customProgramCacheKey=()=>[local?finish:0,!!irradiance,fabric,finish==='stone',finish==='floor',local,!!d.emit].join('/');
+    m.customProgramCacheKey=()=>[finish,!!irradiance,fabric,finish==='stone',finish==='floor',local,!!d.emit].join('/');
     m.onBeforeCompile=s=>{
       Object.assign(s.uniforms,{sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
         roomOpen:common.openings,roomPower:power,readingOn:common.salonLamp,
@@ -140,13 +147,50 @@ export async function prepareSalon(){
       `+s.fragmentShader;
       s.fragmentShader=s.fragmentShader.replace('#include <envmap_physical_pars_fragment>',T.ShaderChunk.envmap_physical_pars_fragment
         .replace('envMapRotation * reflectVec','envMapRotation * boxRay(reflectVec)'))
+        .replace('#include <map_fragment>',finish==='floor'?`
+          vec2 p=mat2(.707107,.707107,-.707107,.707107)*salonP.xz/.129;
+          vec2 cell=floor(p), f=fract(p);
+          float k=mod(cell.x+cell.y,12.);
+          bool across=k>=6.;
+          vec2 st=across?f.yx:f;
+          float row=across?cell.x:cell.y;
+          float start=(across?cell.y:cell.x)-mod(k,6.);
+          float rnd=fract(sin(dot(vec2(row,start),vec2(71.3,45.3)))*1284.6);
+          st.x=(st.x+mod(k,6.))/6.;
+          vec2 uv=vec2(st.x*.61+rnd,st.y*.146+row*.176);
+          vec3 grain=texture2D(map,uv).rgb;
+          float l=dot(grain,vec3(.3,.6,.1));
+          float joint=min(min(st.x,1.-st.x)*6.,min(st.y,1.-st.y));
+          float px=max(.002,length(fwidth(p))*.50);
+          float gap=1.-smoothstep(.0,.006+px,joint);
+          diffuseColor.rgb=vec3(.486,.329,.208)*(.60+1.03*l)*(.90+.196*rnd)*(1.-.51*gap*min(1.,.014/px));
+        `:`
+          #include <map_fragment>
+          ${finish==='lime'?'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.89,.799,.683),.53);':''}
+          ${finish==='walnut'?'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.158,.074,.032),.29);':''}
+          ${finish==='rug'?`
+            vec2 r=salonP.xz-vec2(1.65,-3.2);
+            vec2 delta=abs(r)-vec2(1.21,1.314);
+            float inset=-max(delta.x,delta.y);
+            float motif=abs(length((r-vec2(.2,.29))*vec2(.95,.79))-.918);
+            float edge=1.-smoothstep(.003,.009,abs(inset-.088));
+            float lines=1.-smoothstep(.002,.006,abs(inset-.111));
+            diffuseColor.rgb*=vec3(1.11,1.069,.986)*(1.-.22*edge-.15*lines-.097*(1.-smoothstep(.034,.046,motif)));
+          `:''}
+          ${fabric?`
+            vec2 loom=vec2(salonP.x+.73*salonP.z,salonP.y+.49*salonP.z);
+            vec2 a=loom*vec2(1750.,2270.);
+            vec2 fade=1.-smoothstep(vec2(.92),vec2(3.1),fwidth(a));
+            diffuseColor.rgb*=1.+.066*dot(sin(a),fade)+.026*sin(loom.x*404.+sin(loom.y*121.))*(1.-smoothstep(.004,.009,fwidth(loom.x)));
+          `:''}
+        `)
         .replace('#include <roughnessmap_fragment>',`
           float roughnessFactor=roughness;
           #ifdef USE_ROUGHNESSMAP
             roughnessFactor=clamp(roughness+.40*texture2D(roughnessMap,vRoughnessMapUv).g-${finish==='stone'?'.025':'.21'},.18,1.);
           #endif`)
         .replace('#include <lights_fragment_maps>',`
-          vec3 dayFactor=mix(vec3(.037,.071,.154),vec3(.71,.89,1.14),roomDay)*mix(.17,1.,roomOpen.x);
+          vec3 dayFactor=mix(vec3(.037,.071,.154),vec3(.69,.878,1.16),roomDay)*mix(.17,1.,roomOpen.x);
           vec3 indirect;
           #ifdef USE_LIGHTMAP
             indirect=salonDecode(texture2D(lightMap,vLightMapUv).rgb)*dayFactor
@@ -158,26 +202,38 @@ export async function prepareSalon(){
             indirect=(.3+.84*lambert)*(dayFactor*(.15+1.19*loft)+roomLight*vec3(.64,.46,.305));
           #endif
           vec3 wn=inverseTransformDirection(normal,viewMatrix);
-          vec3 qs=(sunMatrix*vec4(salonP+wn*.013,1.)).xyz*.5+.5;
+          vec3 qs=(sunMatrix*vec4(salonP+wn*.009,1.)).xyz*.5+.5;
           qs.z-=.00042;
           float vis=0.;
           vec2 texel=1./vec2(textureSize(sunDepth,0));
-          for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
-            vis+=float((2-abs(a))*(2-abs(b)))*texture(sunDepth,qs+vec3(vec2(float(a),float(b))*texel*1.45,0.));
+          for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++){
+            vis+=float((3-abs(a))*(3-abs(b)))*texture(sunDepth,qs+vec3(vec2(float(a),float(b))*texel*1.18,0.));
           }
           float reach=clamp((salonP.z+5.57)/(-sunVector.z),.0,8.);
           float paneX=salonP.x+reach*sunVector.x;
           float aperture=1.-smoothstep(roomOpen.x*.88,roomOpen.x*.88+.055,abs(paneX-1.845));
-          float beam=smoothstep(.02,.15,roomOpen.x)*vis/16.*max(0.,dot(wn,sunVector))*aperture*roomDay;
+          aperture*=1.-smoothstep(2.438,2.523,salonP.y+reach*sunVector.y);
+          float beam=smoothstep(.02,.15,roomOpen.x)*vis/81.*max(0.,dot(wn,sunVector))*aperture*roomDay;
           vec3 n0=inverseTransformDirection(geometryNormal,viewMatrix);
           vec3 windowDir=normalize(vec3(1.845,1.72,-5.52)-salonP);
           indirect*=clamp(1.+.72*roomDay*dot(wn-n0,windowDir),.58,1.36);
-          indirect=indirect*mix(vec3(1.,.97,.96),vec3(.66,.715,.798),roomDay)+vec3(2.55,1.93,1.23)*beam;
-          float shade=1.-smoothstep(.19,.26,abs(salonP.z+3.338));
+          indirect=indirect*mix(vec3(1.,.97,.96),vec3(.66,.715,.798),roomDay)+vec3(3.34,2.56,1.71)*beam;
+          ${finish==='curtain'?`
+            // Suppress glints on matte linen near the illuminated rail.
+            float upper=smoothstep(1.95,2.48,salonP.y);
+            vec3 rolloff=vec3(.48,.393,.31)*roomLight+dayFactor*.56;
+            indirect=mix(indirect,min(indirect,rolloff),.87*upper);
+          `:''}
+          ${finish==='floor'?`
+            float treeDist=length(salonP.xz-vec2(3.0111,-.77778));
+            indirect*=1.-.37*(1.-smoothstep(.138,.235,treeDist));
+            indirect*=.74+.26*smoothstep(.073,.192,-salonP.z);
+          `:''}
+          float shade=1.-smoothstep(.19,.26,abs(salonP.z+3.263));
           if(${finish==='sofa'?'true':'false'} && salonP.x<1.10 && salonP.y<.86 && salonP.y>.17){
             indirect*=1.-shade*.36*smoothstep(.13,.23,salonP.x);
           }
-          float exposure=mix(.83,.635,roomDay);
+          float exposure=mix(.78,.746,roomDay);
           irradiance+=PI*(exposure*indirect+.008);
           #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
             radiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness)*(.035+.28*roomLight+.67*roomDay*roomOpen.x);
@@ -192,6 +248,10 @@ export async function prepareSalon(){
           if(salonP.x>3.05&&salonP.z< -3.94&&salonP.y>.501&&salonP.y<.855){
             vec2 axis=salonP.xz-vec2(3.22222,-4.1);
             if(length(axis)<.122)outgoingLight*=1.11+.15*cos(52.*atan(axis.x,axis.y))+.16*max(0.,dot(wn,vec3(-.8,.24,-.5)));
+          }
+          if(${finish==='opal'?'true':'false'}){
+            float porcelain=.74+.26*abs(dot(geometryNormal,geometryViewDir));
+            outgoingLight=vec3(1.,.826,.613)*(.29+roomDay*.28+roomLight*.91)*porcelain;
           }
           vec3 above=max(outgoingLight-.51,vec3(.0));
           outgoingLight=min(outgoingLight,vec3(.51))+.49*above/(.49+above);

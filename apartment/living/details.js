@@ -128,11 +128,11 @@ function yarn(){
 }
 function knittedThrow(sofa){
  const g=new THREE.BufferGeometry(), verts=[],uv=[],ids=[],colors=[];
- const m=86,n=104;
+ const m=106,n=125;
  // Follow the actual upholstery envelope at each section. The rolled hem
  // clears the leading edge and gathers under its own weight below the seat.
  const points=sofa.geometry.attributes.position.array, ix=sofa.geometry.index.array;
- const z0=-3.555,w=.435;
+ const z0=-3.48,w=.435;
  for(let i=0;i<=m;i++){
    const u=i/m, z=z0+w*u;
    const cut=[];
@@ -156,14 +156,15 @@ function knittedThrow(sofa){
    for(let j=0;j<=n;j++){
      const v=j/n, p=path.getPointAt(v),t=path.getTangentAt(v);
      const q=TAU*(u*4.13+.25*Math.sin(u*9+v*3)+.083*Math.cos(10*v+u*7)+.20*v*v);
-     const ridge=.009*Math.sin(q)+.004*Math.sin(2*q+1.4)+.003*Math.sin(3*q+v*9);
+     const ridge=.008*Math.sin(q)+.004*Math.sin(2*q+1.4)+.003*Math.sin(3*q+v*9);
      const fold=.003+(.009+ridge*.68)*(.50+.52*Math.cos(v*5)**2)+.004*Math.cos(v*34+u*8)**4;
      const fac=smoothstep(.65,1,v);
      p.x-=t.y*fold;p.y+=t.x*fold;p.z+=fac*(.018*Math.sin(u*13)-.044);
      p.y+=fac*fac*(.015*Math.sin(q)+.007*Math.cos(19*u));
      verts.push(p.x,p.y,p.z);uv.push(3.35*u,18.8*v);
      const hem=(i<2||i>=m-1||j>n-3||j<2), k=(hem?.69:1)*(.89+.084*Math.sin(q))*(.64+.36*smoothstep(0,.13,p.y));
-     colors.push(k,k,k);
+     const border=(j>n-14&&j<n-9||j===n-17||i===5||i===m-5);
+     colors.push(k*(border?.57:1),k*(border?.53:1),k*(border?.48:1));
      if(i&&j){const t=i*(n+1)+j;ids.push(t-n-2,t-1,t,t-n-2,t,t-n-1);}
    }
  }
@@ -183,7 +184,18 @@ export function decorate(model,common,build){
    model.add(o);return m;
  }
  const cloth=add(knittedThrow(sofa),'cream','#b6aa96',true);
- Object.assign(cloth,yarn());cloth.normalScale.set(.73,.73);cloth.roughness=.93;
+ // Bound wool fringe follows the actual hem, including the curved part.
+ const tube=(pts,r,quality=10)=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),quality,r,6,false);
+ const tassels=[];
+ const hemMesh=model.children[model.children.length-1].geometry;
+ const pos=hemMesh.attributes.position;
+ for(let i=0;i<=106;i+=2){
+    const p=V().fromBufferAttribute(pos,i*126+125);
+    const end=p.clone().add(V(.003*Math.cos(i*.33),-.043-.009*Math.sin(i),.006*Math.sin(i*.55)));
+    tassels.push(tube([p,p.clone().lerp(end,.46).add(V(.003,0,0)),end],.0021,5));
+ }
+ add(mergeGeometries(tassels),'cream','#b4a58c');
+ Object.assign(cloth,yarn());cloth.normalScale.set(.51,.51);cloth.roughness=.93;
  // Printed covers follow the spine angle and page-block dimensions.
  function edition(x,y,z,w,h,angle,title,subtitle,ink,base){
    const paper=document.createElement('canvas');paper.width=512;paper.height=740;
@@ -206,14 +218,14 @@ export function decorate(model,common,build){
    const mat=add(plane,'paper','#fffefa');mat.map=t;
  }
  edition(676,885,.456,20,28,-.10,'SARYARQA','L A N D S C A P E S','#332518','#f3ead6');
- edition(785,975,.608,17,26,.18,'FORMA','A R T    &    D E S I G N','#f0e8d9','#39443c');
+ edition(785,975,.630,17,26,.18,'FORMA','A R T    &    D E S I G N','#f0e8d9','#39443c');
  const vines=[],leaves=[],cords=[];
  const mid=V(.892,1.925,-5.06);
  const pot=new THREE.LatheGeometry([[.003,0],[.076,.001],[.088,.008],[.093,.019],[.113,.144],[.112,.152],[.104,.153],[.099,.134],[.089,.08],[.001,.079]].map(v=>new THREE.Vector2(...v)),60);
  pot.translate(...mid.toArray());add(pot,'ivory','#dfceb4');
  const soil=new THREE.CylinderGeometry(.102,.1,.012,42).translate(mid.x,mid.y+.127,mid.z);
  add(soil,'twig','#2e2116');
- const tube=(pts,r,quality=10)=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),quality,r,6,false);
+
  const top=V(mid.x,2.796,mid.z);
  for(let i=0;i<3;i++){
    const a=i*TAU/3;

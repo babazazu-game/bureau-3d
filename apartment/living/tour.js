@@ -1,10 +1,11 @@
-import {makeGrade} from './grade.js';
+import {entry} from './entry.js?v=atelier10';
+import {makeGrade} from './grade.js?v=atelier10';
 let film;
-import {decorate} from './details.js';
+import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=room8';
-import {surfaces} from './finish.js?v=room8';
+import {prepareSalon,insertSalon} from './salon.js?v=atelier10';
+import {surfaces} from './finish.js?v=atelier10';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -30,7 +31,7 @@ for(const el of document.querySelectorAll('[data-icon]')){
 }
 
 const rooms=[
-  ['Гостиная','18,49',678,1140,0,[500,665,819,1175]],
+  ['Гостиная','18,49',684,1121,0,[500,665,819,1175]],
   ['Кухня','13,64',434,1175,.48,[236,793,500,1280]],
   ['Спальня','16,12',1016,1076,.61,[819,665,1100,1175]],
   ['Детская','12,18',945,1706,-3.13,[800,1668,1100,2015]],
@@ -79,7 +80,7 @@ document.addEventListener('visibilitychange',refresh);
 const shadowCamera=new T.Matrix4();
 canvas.addEventListener('webglcontextrestored',refresh);
 const transparent=[];
-let yaw=.078,pitch=-.066,player=[688,1148],profile=1;
+let yaw=.073,pitch=-.06,player=[684,1121],profile=1;
 const levels=[.85,1.25,1.75],radius=17;
 const actionObjects=id=>interactive.get(id)||[];
 const toWorld=(x,y,z=0)=>new T.Vector3((x-500)/plan.scale,z,(y-1174)/plan.scale);
@@ -229,6 +230,9 @@ function touchesDoor(x,y,d,amount){
   const span=Math.hypot(vx,vy);
   const along=((x-d.x)*vx+(y-d.y)*vy)/span;
   const across=Math.abs((y-d.y)*vx-(x-d.x)*vy)/span;
+  if(d.id==='door2'||d.id==='door3'){
+    return Math.hypot(Math.max(Math.abs(along-(span-2.66))-1.15,0),Math.max(across-7.15,0))<radius;
+  }
   return Math.hypot(Math.max(span-18.08-along,along-span+6.88,0),
                     Math.max(across-7.36,0))<radius;
 }
@@ -829,11 +833,12 @@ async function run(){
   shared=colors.common;film=makeGrade(renderer,shared);
   shared.salonLamp={value:1};shared.panorama={value:salon.skyline};
   insertSalon(model,salon.geometry);
+  entry(model,plan,shared,salon.entryMaps);
   setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
     const {action,finish}=obj.userData;
-    obj.material=obj.userData.salon?salon.build(obj,shared):colors.material(finish,action);
+    if(!obj.userData.custom)obj.material=obj.userData.salon?salon.build(obj,shared):colors.material(finish,action);
     if(obj.material.transparent)transparent.push(obj);
     if(!interactive.has(action))interactive.set(action,[]);
     interactive.get(action).push(obj);
@@ -862,7 +867,7 @@ async function run(){
   }
   resize();
   plan.doors.forEach(d=>{
-    d.value=0;d.goal=Number(d.opened);
+    d.value=0;d.goal=['door2','door3'].includes(d.id)?0:Number(d.opened);
   });
   plan.curtains.forEach(c=>{c.value=c.goal=0;});
   curtainPairs=[0,2,4].map(i=>plan.curtains.slice(i,i+2));
