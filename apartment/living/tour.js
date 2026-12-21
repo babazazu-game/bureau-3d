@@ -1,17 +1,18 @@
+import {makePicker} from './pick.js?v=20261221-r4';
 import {addTowels} from './towels.js?v=20261221-r2';
 import {furnishPlan,installRooms} from './rooms.js?v=20261221-r2';
 import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
 import {installPassage} from './passage.js?v=rooms1';
-import {installBedroom} from './bedroom.js?v=20261221-r3';
-import {installKitchen} from './kitchen.js?v=rooms1';
+import {installBedroom} from './bedroom.js?v=20261221-r4';
+import {installKitchen} from './kitchen.js?v=20261221-r4';
 import {entry} from './entry.js?v=rooms1';
-import {makeGrade} from './grade.js?v=20261221-r3';
+import {makeGrade} from './grade.js?v=20261221-r4';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=20261221-r2';
-import {surfaces} from './finish.js?v=20261221-r3';
+import {prepareSalon,insertSalon} from './salon.js?v=20261221-r4';
+import {surfaces} from './finish.js?v=20261221-r4';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -381,10 +382,22 @@ function activate(id){
     repaint();
   }
 }
+let pick,adapter='',smoothMotion=false,settleTimer=0;
+const gfxKey='arena-motion-r4';
+function identifyGPU(){
+  const gl=renderer.getContext();
+  const ext=gl.getExtension('WEBGL_debug_renderer_info');
+  adapter=(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER))||'Не указан браузером';
+  smoothMotion=/Intel.*(UHD|Iris|HD Graphics)|SwiftShader/i.test(adapter);
+  try{
+    const saved=localStorage.getItem(gfxKey);
+    if(saved!==null)smoothMotion=saved==='on';
+  }catch{}
+}
 function target(x,y){
   cursor.set(2*x/innerWidth-1,1-2*y/innerHeight);
   ray.setFromCamera(cursor,camera);
-  return ray.intersectObjects(model.children,true).find(hit=>hit.object.visible);
+  return pick?pick(ray):undefined;
 }
 function action(hit){
   if(!hit)return null;
@@ -474,6 +487,12 @@ canvas.onpointerdown=e=>{
   canvas.setPointerCapture(e.pointerId);
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch,azimuth,elevation,turned:false};
 };
+let hoverFrame=0,mouseX,mouseY;
+function hover(){
+  hoverFrame=0;
+  if(!ready||drag||modal.open||document.hidden)return;
+  canvas.style.cursor=measuring?'crosshair':overhead?'grab':action(target(mouseX,mouseY))?'pointer':'grab';
+}
 canvas.onpointermove=e=>{
   if(fingers.has(e.pointerId)){
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -485,7 +504,8 @@ canvas.onpointermove=e=>{
   }
   if(!drag||drag.id!==e.pointerId){
     if(e.pointerType==='mouse'&&!drag){
-      canvas.style.cursor=measuring?'crosshair':overhead?'grab':action(target(e.clientX,e.clientY))?'pointer':'grab';
+      mouseX=e.clientX;mouseY=e.clientY;
+      if(!hoverFrame)hoverFrame=requestAnimationFrame(hover);
     }
     return;
   }
@@ -600,6 +620,20 @@ $('plan').onclick=()=>{
 $('help').onclick=()=>{
   show('Как осмотреть квартиру');
   content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка включает и выключает весь свет. Кнопка с ползунками открывает отдельные выключатели в каждой комнате.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
+  const gl=renderer.getContext();
+  const info=document.createElement('p');
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r4';
+  info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
+  const label=document.createElement('label'),toggle=document.createElement('input');
+  toggle.type='checkbox';toggle.checked=smoothMotion;
+  label.style.cssText='font-size:14px;cursor:pointer;display:block;margin-top:10px';
+  label.append(toggle,' Облегчать графику только при движении');
+  toggle.onchange=()=>{
+    smoothMotion=toggle.checked;
+    try{localStorage.setItem(gfxKey,smoothMotion?'on':'off')}catch{}
+    refresh();
+  };
+  content.prepend(info,label);
 };
 $('close').onclick=()=>modal.close();
 modal.onclick=e=>{if(e.target===modal)modal.close();};
@@ -737,6 +771,11 @@ function reflectRoom(){
   const visible=panels.filter(a=>mirrorFrustum.intersectsBox(a.bounds)&&
     eyeOffset.subVectors(camera.position,a.p).dot(a.normal)>.06&&throughOpening(a));
   // No recursive mirror sampling or framebuffer feedback during auxiliary passes.
+  // Off-axis mirror projections depend on eye position, not view rotation.
+  // Cache only an exact match. Rebind every visible texture even on a hit.
+  const key=visible.length?[camera.position.x,camera.position.y,camera.position.z,
+    shared.day.value,shared.television.value,switches.value.join(''),
+    ...plan.doors.map(d=>d.value),...plan.curtains.map(c=>c.value)].join('|'):'';
   const viewport=shared.viewport.value,sx=viewport.x,sy=viewport.y;
   const low=coarse.matches&&profile===0;
   try{
@@ -744,6 +783,7 @@ function reflectRoom(){
     for(const a of visible){
       const {slot,p,right,normal,width,height,side}=a;
       const res=slot===0?(low?144:coarse.matches?224:352):(low?320:coarse.matches?448:768);
+      if(a.rt&&a.rt.height===res&&a.pose===key)continue;
       if(!a.rt)a.rt=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
       a.rt.setSize(Math.round(res*width/height),res);
       eyeOffset.subVectors(camera.position,p);
@@ -760,6 +800,7 @@ function reflectRoom(){
       mirrorCamera.updateMatrixWorld();
       renderer.setRenderTarget(a.rt);
       renderer.render(scene,mirrorCamera);
+      a.pose=key;
     }
   }finally{
     renderer.setRenderTarget(null);marks.visible=true;viewport.set(sx,sy);
@@ -773,7 +814,7 @@ function reflectRoom(){
     }
   }
 }
-function draw(){
+function draw(motion=false){
   if(bufferDirty)fitBuffer();
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
@@ -792,7 +833,7 @@ function draw(){
   }
   reflectRoom();
   const graded=!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom());
-  film(scene,camera,graded,coarse.matches&&profile===0,!overhead&&currentRoom()===rooms[2]);
+  film(scene,camera,graded,coarse.matches&&profile===0,!overhead&&[rooms[2],rooms[3]].includes(currentRoom()),motion);
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
   return moved;
@@ -814,7 +855,12 @@ function frame(now){
       viewTarget=action(target(innerWidth/2,innerHeight/2));
       $('use').hidden=!viewTarget||measuring;
     }
-    const moved=draw();
+    const quick=smoothMotion&&!!(walking||drag?.turned||continuing||shared.day.value!==Number(day));
+    const moved=draw(quick);
+    if(quick){
+      clearTimeout(settleTimer);
+      settleTimer=setTimeout(()=>{if(!modal.open){paintDirty=true;draw(false);}else refresh();},185);
+    }
     if(coarse.matches&&moved&&active&&elapsed>0&&elapsed<.25){
       windowTime+=elapsed;
       frames++;
@@ -881,6 +927,7 @@ function captureSun(){
 async function run(){
   renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
   renderer.setClearColor(0xc0b5a9);
+  identifyGPU();
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
@@ -891,6 +938,9 @@ async function run(){
   plan.circles.push([771,1104,18]);
   plan.furniture.push([692,690,783,759],[532,714,570,752]);plan.lights[0].z=.958;
   furnishPlan(plan);
+  // The remodel moved the reading lamps to the back of the two bunk niches.
+  Object.assign(plan.lights[3],{x:1074,y:1791,z:1.01});
+  Object.assign(plan.lights[4],{x:1074,y:1791,z:2.16});
   obstacles=[...plan.walls,...plan.furniture,[811,1359,823,1383],[811,1550,823,1574],[678,1280,784,1288],[811,1434,818,1500]];
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
@@ -926,9 +976,10 @@ async function run(){
   });
   decorate(model,shared,salon.build);
   scene.add(model);
+  pick=makePicker(model);
   captureSun();
   salon.reflect(renderer,scene);
-  canvas.addEventListener('webglcontextrestored',()=>{salon.reflect(renderer,scene);refresh()});
+  canvas.addEventListener('webglcontextrestored',()=>{for(const a of panels||[])a.pose=null;salon.reflect(renderer,scene);refresh()});
   canvas.addEventListener('webglcontextrestored',captureSun);
   shared.floorMask.value=colors.contactMap(plan,model);
   // Only the fallback needs a normal pass, GTAO and two denoising passes.

@@ -93,7 +93,7 @@ vec3 tonemap(vec3 c, float P){
     if(mode<.5){gl_FragColor=vec4(c,1.);return;}
     float ao=mode>1.5?texture2D(tAO,vUv).r:1.;
     if(mode>2.5){
-      // The existing bedroom textures are already display-referred. Darken
+      // The existing bedroom and nursery textures are already display-referred. Darken
       // contacts without applying a second gamma transform or clipping whites.
       c*=1.-.57*(1.-ao)*(1.-smoothstep(.72,.995,luma(c)));
       vec3 haze=textureLod(tColor,vUv,4.5).rgb;
@@ -121,22 +121,28 @@ vec3 tonemap(vec3 c, float P){
  const blur=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:material.vertexShader,fragmentShader:AOBLUR_FS,
    uniforms:{tAO:{value:null},uDir:{value:new T.Vector2()}}});
  function pass(m,dst){mesh.material=m;renderer.setRenderTarget(dst);renderer.render(scene,camera);}
- return (world,eye,graded=true,fast=false,bedroom=false)=>{
+ // Keep both buffers alive. Never clear or resize the displayed canvas for motion.
+ const moving=new T.WebGLRenderTarget(2,2,{samples:0,generateMipmaps:false});
+ return (world,eye,graded=true,fast=false,localShadows=false,motion=false)=>{
    // Keep the same render target color space for every room and quality.
    // A direct switch to the canvas recompiles all visible world shaders.
-   const full=(graded||bedroom)&&!fast;
-   material.uniforms.mode.value=full?(bedroom?3:2):graded?1:0;
+   const full=(graded||localShadows)&&!fast&&!motion;
+   material.uniforms.mode.value=full?(localShadows?3:2):graded?1:0;
    const samples=fast?0:4;
-   if(rt.samples!==samples||rt.texture.generateMipmaps!==full){rt.dispose();rt.samples=samples;}
-   rt.texture.generateMipmaps=full;
-   rt.texture.minFilter=full?T.LinearMipMapLinearFilter:T.LinearFilter;
+   if(!motion&&(rt.samples!==samples||rt.texture.generateMipmaps!==full)){rt.dispose();rt.samples=samples;}
+   if(!motion)rt.texture.generateMipmaps=full;
+   if(!motion)rt.texture.minFilter=full?T.LinearMipMapLinearFilter:T.LinearFilter;
    const {x,z}=eye.position;
    material.uniforms.inSalon.value=Number(x>.04&&x<3.57&&z<0&&z>-5.65);
-   renderer.getDrawingBufferSize(size);rt.setSize(size.x,size.y);
-   renderer.setRenderTarget(rt);common.film.value=graded?1:-1;
+   renderer.getDrawingBufferSize(size);
+   const target=motion?moving:rt;
+   const ratio=motion?Math.min(1,Math.sqrt(900000/(size.x*size.y))):1;
+   target.setSize(Math.max(1,Math.round(size.x*ratio)),Math.max(1,Math.round(size.y*ratio)));
+   material.uniforms.tColor.value=target.texture;
+   renderer.setRenderTarget(target);common.film.value=graded?1:-1;
    try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null);common.film.value=0;}
    if(!full){pass(material,null);return;}
-   ao.uniforms.uRadius.value=bedroom?.17:.119;
+   ao.uniforms.uRadius.value=localShadows?.17:.119;
    const k=Math.min(.8,Math.sqrt(875000/(size.x*size.y)));
    const w=Math.max(1,Math.floor(size.x*k)),h=Math.max(1,Math.floor(size.y*k));
    ao1.setSize(w,h);ao2.setSize(w,h);

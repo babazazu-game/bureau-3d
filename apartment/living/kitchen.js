@@ -1,3 +1,4 @@
+import {probeGL} from './field.js?v=20261221-r4';
 import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
 import {kit,V} from './passage.js?v=rooms1';
@@ -235,7 +236,7 @@ function volume(root){
 }
 function shader(shared,maps){
   return new T.ShaderMaterial({
-    uniforms:{sw:switches,field:{value:null},sunMatrix:shared.sunMatrix,sunDepth:shared.sunDepth,sunVector:shared.sunVector,leafEdge:shared.loggiaLeaf,day:shared.day,lamp:shared.light,power:{value:1},film:shared.film,
+    uniforms:{sw:switches,roomRadiance:shared.roomRadiance,field:{value:null},sunMatrix:shared.sunMatrix,sunDepth:shared.sunDepth,sunVector:shared.sunVector,leafEdge:shared.loggiaLeaf,day:shared.day,lamp:shared.light,power:{value:1},film:shared.film,
       veneer:{value:maps.wood},stucco:{value:maps.plaster},trav:{value:maps.stone}},
     vertexShader:`
       attribute float finishId;
@@ -247,6 +248,7 @@ function shader(shared,maps){
       }`,
     fragmentShader:`
       ${uniformCode}
+      ${probeGL}
       uniform float day,film;
       uniform highp sampler3D field;
       uniform highp sampler2DShadow sunDepth;
@@ -312,7 +314,8 @@ function shader(shared,maps){
         vec3 warm=vec3(1.,.711,.442);
         vec3 toward=normalize(vec3(410.-x,139.-90.*h,788.-y));
         float sky=(.27+.78*soft((y-803.)/174.))*(.38+.62*max(dot(n,toward),0.)+.12*n.y);
-        float daylight=day*sky;
+        vec4 room=probeRoom(P,n,2);
+        float daylight=day*sky*(.63+.63*room.r);
         float strip=soft((x-271.)/33.)*soft((h-1.51)/.45)*sw[13]*(1.-smoothstep(1.529,1.56,h))*(1.-smoothstep(1.46,1.557,h)*smoothstep(280.,285.,x));
         float art=soft((x-491.)/22.)*soft((y-965.)/49.)*soft((h-2.14)/.71)*sw[16];
         float edge=soft((x-491.)/9.)*soft((abs(y-965.)-74.)/7.)*(y<965.?sw[14]:sw[15]);
@@ -331,7 +334,10 @@ function shader(shared,maps){
         if(abs(h-.795)<.004)ao*=1.-.52*soft(length(s-vec2(423.,965.))/14.);
         vec3 e=(vec3(.032,.048,.089)+daylight*vec3(.92,1.,1.12)+day*vec3(.085,.068,.048)
           +lamp*vec3(.22,.161,.115)*(.84+.26*n.y+.113*n.x)
-          +warm*(strip*1.23+.73*art+.91*edge+.59*pool+1.18*spots))*ao;
+          +warm*(strip*1.23+.73*art+.91*edge+.69*pool*(.47+.53*room.g)+1.18*spots))*ao;
+        e*=.76+.31*smoothstep(.1,.97,room.a);
+        e+=day*room.r*vec3(.095,.118,.139)*(.48+.52*max(0.,n.y));
+        e+=lamp*vec3(.076,.045,.021)*room.b*ao;
         e+=sun(n,s)*vec3(1.45,1.17,.85);
         float rim=pow(max(0.,1.-abs(dot(n,v))),3.);
         float spec=pow(max(0.,dot(ray,normalize(vec3(.23,.45,-.83)))),12.);
@@ -344,7 +350,7 @@ function shader(shared,maps){
         vec3 c;
         if(id<.5){
           vec3 grain=texture2D(veneer,uv.yx*vec2(.43,.91)+.22*floor((y-865.)/60.5)).rgb;
-          c=(vec3(.037,.016,.008)+pow(grain,vec3(.91))*vec3(.55,.383,.234))*e+.029*light*(spec+rim);
+          c=(vec3(.037,.016,.008)+pow(grain,vec3(.91))*vec3(.55,.383,.234))*e+.039*light*(spec+rim)+vec3(.035,.041,.046)*reflection;
         }else if(id<1.5){
           vec3 vein=texture2D(trav,uv*.61).rgb;
           c=(vec3(.183,.14,.106)+.799*vein)*e+.071*light*(spec+rim)+.09*reflection;

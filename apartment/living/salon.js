@@ -237,15 +237,18 @@ export async function prepareSalon(){
           vec3 qs=(sunMatrix*vec4(salonP+wn*.009,1.)).xyz*.5+.5;
           qs.z-=.00042;
           float vis=0.;
-          vec2 texel=1./vec2(textureSize(sunDepth,0));
-          for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++){
-            vis+=float((3-abs(a))*(3-abs(b)))*texture(sunDepth,qs+vec3(vec2(float(a),float(b))*texel*1.18,0.));
-          }
           float reach=clamp((salonP.z+5.57)/(-sunVector.z),.0,8.);
           float paneX=salonP.x+reach*sunVector.x;
           float aperture=1.-smoothstep(roomOpen.x*.88,roomOpen.x*.88+.055,abs(paneX-1.845));
           aperture*=1.-smoothstep(2.438,2.523,salonP.y+reach*sunVector.y);
-          float beam=smoothstep(.02,.15,roomOpen.x)*vis/81.*max(0.,dot(wn,sunVector))*aperture*roomDay;
+          float strength=smoothstep(.02,.15,roomOpen.x)*max(0.,dot(wn,sunVector))*aperture*roomDay;
+          if(strength>0.){
+          vec2 texel=1./vec2(textureSize(sunDepth,0));
+          for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++){
+            vis+=float((3-abs(a))*(3-abs(b)))*textureLod(sunDepth,qs+vec3(vec2(float(a),float(b))*texel*1.18,0.),0.);
+          }
+          }
+          float beam=strength*vis/81.;
           vec3 n0=inverseTransformDirection(geometryNormal,viewMatrix);
           vec3 windowDir=normalize(vec3(1.845,1.72,-5.52)-salonP);
           indirect*=clamp(1.+.72*roomDay*dot(wn-n0,windowDir),.58,1.36);

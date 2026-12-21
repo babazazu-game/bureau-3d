@@ -1,3 +1,4 @@
+import {probeGL} from './field.js?v=20261221-r4';
 import * as T from 'three';
 import {kit,V} from './passage.js?v=rooms1';
 import {switches,uniformCode} from './circuits.js?v=rooms1';
@@ -84,7 +85,7 @@ function consoleSet({box,rod,ball,line}){
 }
 function surface(s,m){
   return new T.ShaderMaterial({
-    uniforms:{power:{value:1},bulbs:s.bulbs,day:s.day,openings:s.openings,sw:switches,film:s.film,
+    uniforms:{roomRadiance:s.roomRadiance,power:{value:1},bulbs:s.bulbs,day:s.day,openings:s.openings,sw:switches,film:s.film,
       trav:{value:m.stone},wood:{value:m.wood},paper:{value:m.plaster}},
     vertexShader:`
       attribute float finishId;
@@ -99,6 +100,7 @@ function surface(s,m){
       varying float id;
       uniform float bulbs[${s.bulbs.value.length}],day,film;
       ${uniformCode}
+      ${probeGL}
       uniform vec3 openings;
       uniform sampler2D trav,wood,paper;
       float fall(float x){return 1./(1.+x*x);}
@@ -141,6 +143,8 @@ function surface(s,m){
         e+=sun*vec3(.34,.397,.46)*max(dot(n,towardWindow),0.);
         float behindBed=fall((x-830.)/3.)*exp(-max(h-1.13,0.)*10.)*(1.-smoothstep(71.,80.,abs(y-880.)));
         e*=1.-.39*behindBed;
+        vec4 room=probeRoom(P,n,0);
+        if(id<3.5||id>5.5)e*=(.78+.29*room.a)*(.86+.21*room.r);
         float rim=pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
         float spec=pow(max(0.,dot(r,normalize(vec3(.14,.4,-.91)))),14.);
         vec3 c;

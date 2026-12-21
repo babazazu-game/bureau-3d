@@ -1,3 +1,4 @@
+import {lightField,probeGL} from './field.js?v=20261221-r4';
 import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
 
@@ -96,6 +97,7 @@ async function loadVolume(maxSize){
 export async function surfaces(plan,advance,maxSize=320){
   const textures={};
   // A missing optional bake keeps the screen-space and floor shadows.
+  const fieldJob=lightField();
   const volume=loadVolume(maxSize).catch(error=>{
     console.warn('Карта затенения недоступна',error);
     return null;
@@ -115,7 +117,7 @@ export async function surfaces(plan,advance,maxSize=320){
   clearTimeout(timer);
   const common={
     film:{value:0},
-    baked:{value:baked},
+    roomRadiance:{value:await fieldJob},baked:{value:baked},
     sunDepth:{value:null},sunMatrix:{value:new T.Matrix4()},
     sunVector:{value:new T.Vector3(.30,.63,-1).normalize()},
     wetDoors:{value:new T.Vector2()},
@@ -173,6 +175,7 @@ export async function surfaces(plan,advance,maxSize=320){
           uniform sampler2D sideMaps[4];
           uniform vec4 sidePanels[4];
         #endif
+        ${probeGL}
         uniform float film;
         uniform sampler2D panorama;
         uniform sampler2D albedo, floorMask, occlusion;
@@ -447,6 +450,22 @@ export async function surfaces(plan,advance,maxSize=320){
           // switch controls the fixed strips, each shade supplies its own bounce.
           bool bedroom=px.x>824.5 && px.y<1174.;
           bool nursery=px.x>800. && px.y>1671.;
+          bool kitchen=px.x<499.&&px.y>803.&&px.y<1276.;
+          vec4 field=vec4(1.);
+          if(bedroom||nursery||kitchen){
+            field=probeRoom(P,n,bedroom?0:nursery?1:2);
+            float key=field.r*(.15+.85*incidence);
+            lit*=mix(.86,1.,field.a)*(1.-day*.32*(1.-field.r));
+            lit+=day*opened*vec3(.035,.065,.10)*key;
+            if(nursery){
+              lit*=vec3(.88,.906,.96);
+              float lower=1.-smoothstep(1.14,1.5,h);
+              float alcove=smoothstep(995.,1046.,px.x)*band(px.y-1837.,76.,12.);
+              lit*=1.-.29*alcove*lower;
+              lit+=vec3(.19,.136,.103)*sw[72]*(.18+.82*max(n.y,0.))*field.a;
+              lit+=vec3(.076,.048,.033)*day*opened*field.a*max(0.,-n.y);
+            }
+          }
           #ifdef SAGE_FINISH
             if(bedroom)surface*=vec3(.26,.45,.50);
           #endif
@@ -483,7 +502,7 @@ export async function surfaces(plan,advance,maxSize=320){
             baseLight=.24*sw[71]+.13*(bulbs[1]+bulbs[2])+.032*(sw[74]+sw[75]+sw[76]+sw[77]);
             vec3 ceiling=vec3((988.-px.x)/scale,2.75-h,(910.-px.y)/scale);
             float key=max(0.,dot(n,normalize(ceiling)));
-            float windowSide=day*(.15+.85*opened);
+            float windowSide=day*(.15+.85*opened)*(.32+.68*field.r);
             lit*=mix(.90,.855,day)*(.88+.12*max(n.y,0.));
             lit+=vec3(.82,.921,1.)*windowSide*(.048+.234*incidence)*(.32+.68*window);
             lit+=sw[71]*vec3(1.,.861,.691)*(.048+.47*key)*(1.-.68*day)/(1.+.24*dot(ceiling,ceiling));
@@ -520,7 +539,10 @@ export async function surfaces(plan,advance,maxSize=320){
               float poolWeight=exp(-radial/(.024+.54*fall*fall))*smoothstep(.04,.20,fall);
               float down=bedside?.94:i>=5?.49:.66;
               float wash=(.117+(bedside?.68:.51)*cosine)/(1.+2.8*d);
-              lit+=vec3(1.,.828,.61)*(bedside?1.-.28*day:1.)*bulbs[i]*(wash+down*poolWeight*cosine/(1.+d*1.32));
+              float visible=i==1||i==3?field.g:i==2||i==4?field.b:field.a;
+              float coverage=bedside?.38+.62*visible:.26+.74*visible;
+              if(i==3||i==4)coverage*=1.53;
+              lit+=vec3(1.,.828,.61)*coverage*(bedside?1.-.28*day:1.)*bulbs[i]*(wash+down*poolWeight*cosine/(1.+d*1.32));
             }else{
               lit+=warm*bulbs[i]*(.08+.54*cosine)/(1.+d*3.5);
             }
@@ -655,9 +677,16 @@ export async function surfaces(plan,advance,maxSize=320){
               ao*=1.-.23*smoothstep(.18,.29,h)*(1.-smoothstep(.31,.51,h))*band(px.x-944.,68.,10.)*band(px.y-880.,70.,6.);
             }
           }
+          #if !defined(LED_FINISH) && !defined(GLOW_FINISH) && !defined(VIEW_FINISH) && !defined(GLASS_FINISH)
+            if(bedroom||nursery||kitchen){
+              // Soft contact with furniture, including the upper bunk and ladder.
+              ao*=.73+.305*smoothstep(.24,.94,field.a);
+              if(nursery)ao*=.89+.16*smoothstep(.2,.89,field.a);
+            }
+          #endif
           vec3 col=surface*lit*ao;
           #if !defined(VIEW_FINISH) && !defined(LED_FINISH) && !defined(GLOW_FINISH)
-            if(bedroom){
+            if(bedroom||nursery){
               // Compress high diffuse values before the common highlight rolloff.
               vec3 bright=max(col-.61,0.);
               col=min(col,.61)+bright/(1.+1.62*bright);
@@ -724,7 +753,13 @@ export async function surfaces(plan,advance,maxSize=320){
             if((bedroom||nursery)&&h>.245&&(h<1.12||nursery&&px.x>1000.&&h<2.18)){
               vec2 warp=coord*vec2(1430.,1620.);
               vec2 envelope=1.-smoothstep(vec2(.9),vec2(3.),fwidth(warp));
-              col*=1.+.047*dot(sin(warp),envelope);
+              col*=1.+.036*dot(sin(warp),envelope);
+              vec2 cloth=px*.145;
+              float folds=sin(cloth.x+1.24*sin(.64*cloth.y))+.56*sin(2.42*cloth.y+.68*cos(cloth.x*1.6));
+              float edge=bedroom?abs(px.y-880.):abs(px.x-1044.);
+              float nap=smoothstep(12.,bedroom?73.:38.,edge)*smoothstep(.37,.54,h);
+              col*=1.+(.022+.035*nap)*folds;
+              col+=vec3(.037,.042,.05)*lit*field.r*pow(max(0.,dot(reflect(-eye,n),normalize(toPane))),5.);
               col*=mix(1.,.89+.11*max(0.,n.y)+.039*max(0.,n.x),smoothstep(.245,.38,h)*(1.-smoothstep(.91,1.12,h)));
               // Short contact shadows where the pillows meet the fitted sheet.
               if(h<.50 && n.y>.7){
