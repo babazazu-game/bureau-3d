@@ -344,15 +344,10 @@ function bathrooms({box,rod,ring,plant}){
       box('brass',x-1.66,y,z+.157,.96,w*.57,.013);
     }
   }
-  // Towel ladders reflect in the mirrors. Folded returns and stitched hems.
+  // Cloth is built separately in towels.js. Keep both brass rails.
   for(const [y,x] of [[1179,1004],[1402,1020]]){
     for(const s of [-1,1])rod('brass',x+s*21,y+3,1.56,.015,.066,'z');
     rod('brass',x,y+6,1.56,.014,.51,'x');
-    for(const s of [-1,1]){
-      const k=s===1?'cream':'sage';
-      box(k,x+10*s,y+6,1.079,18,5,.513,.026);
-      for(const h of [1.12,1.14])box('sand',x+10*s,y+8.56,h,17.5,.3,.01);
-    }
   }
   box('stone',1011,1612,2.256,151,9,.071);
   box('glow',1011,1609,2.244,149,1.3,.012,0,'lamp80');
@@ -366,7 +361,6 @@ function bathrooms({box,rod,ring,plant}){
     box('paper',1074,y,1.412,.5,5,.063);
   }
   plant(950,1416,.874,.74,'cream');
-  for(let i=0;i<3;i++)box(i===1?'sage':'cream',974,1426,.874+i*.081,24,29,.081,.035);
   box('brass',965,1324,1.418,55,12,.02);
   plant(954,1323,1.438,.578,'sand');
   for(const x of [969,979])rod('cream',x,1323,1.488,.047,.10);

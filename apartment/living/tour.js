@@ -1,4 +1,5 @@
-import {furnishPlan,installRooms} from './rooms.js?v=rooms1';
+import {addTowels} from './towels.js?v=20261221-r1';
+import {furnishPlan,installRooms} from './rooms.js?v=20261221-r1';
 import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
 import {installPassage} from './passage.js?v=rooms1';
 import {installBedroom} from './bedroom.js?v=rooms1';
@@ -853,7 +854,7 @@ async function run(){
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json?v=20261220e');
+  const response=await fetch('plan.json?v=20261221-r1');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
@@ -864,7 +865,7 @@ async function run(){
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
   const [gltf,colors,salon]=await Promise.all([
-    new GLTFLoader().loadAsync('arena.glb?v=20261220e'),
+    new GLTFLoader().loadAsync('arena.glb?v=20261221-r1'),
     surfaces(plan,advance,maxSize),prepareSalon()
   ]);
   model=gltf.scene;
@@ -876,6 +877,7 @@ async function run(){
   installKitchen(model,shared,salon.entryMaps);
   installBedroom(model,shared,salon.entryMaps);
   installRooms(model);
+  addTowels(model,shared);
   // Give the three previously ambient-only ceiling fills a visible fixture.
   for(const [x,y] of [[365,731],[988,910],[950,1850]]){
     const shade=new T.Mesh(new T.CylinderGeometry(.183,.178,.064,48),colors.material('led','roof'));
