@@ -1,7 +1,9 @@
+import {placeWorkside} from './kitchen-workside.js?v=20261221-r8';
+import {placeDiningAssets} from './kitchen-asset-pilot.js?v=20261221-r8';
 import {probeGL} from './field.js?v=20261221-r7';
-import {switches,uniformCode} from './circuits.js?v=rooms1';
+import {switches,uniformCode} from './circuits.js?v=20261221-r8';
 import * as T from 'three';
-import {kit,V} from './passage.js?v=rooms1';
+import {kit,V} from './passage.js?v=20261221-r8';
 
 // Coordinates use the same 90 units/m and heights in metres as the hall.
 // Keep the shell, glazing, doors, floor, skirtings and all collision rectangles.
@@ -41,7 +43,7 @@ function tools(b){
   }
   return {...b,lathe,slab};
 }
-function cabinetry({box,rod,line,lathe,part,slab}){
+function cabinetry({box,rod,line,lathe,part,slab}, workside){
   // Tall fridge and concealed extractor. Recess the plinth under the walnut fronts.
   box('iron',277,1019,.002,49,421,.095);
   box('wood',278,837,.095,54,56,2.685);
@@ -60,7 +62,8 @@ function cabinetry({box,rod,line,lathe,part,slab}){
     if(i===3)continue;
     const rows=i<3?3:1;
     for(let j=0;j<rows;j++)slab('wood',306,y,.10+j*.78/rows,2.85,58.9,.78/rows-.012,.006);
-    box('brass',307.61,y,.852,.63,21,.008);
+    // Dark finger channel under the counter, aligned by module.
+    box('iron',306.85,y,.870,.38,57.8,.017);
   }
   box('wood',269,1228.6,1.564,35,1.1,1.22);
   // Continuous slab with opening and a recessed, four-sided basin.
@@ -79,11 +82,14 @@ function cabinetry({box,rod,line,lathe,part,slab}){
   rod('brass',278.54,1180,1.122,.016,.024);
   line('brass',[260,1180,1.01],[260,1173,1.055],.009);
   // Induction and oven, in the same bay.
+  if(!workside?.hob){
   slab('glass',283,1077,.934,43,54,.012,.025);
   for(const x of [273,292])for(const y of [1065,1089]){
     part('iron',new T.TorusGeometry(.088,.0015,5,36).rotateX(Math.PI/2),V(x,y,.947));
   }
+  }
   box('wood',306,1077,.099,3,59.9,.108);
+  if(!workside?.oven){
   box('glass',306,1077,.213,3.3,59.9,.659);
   box('iron',307.7,1077,.303,.2,50,.332);
   for(const y of [1057,1097]){
@@ -102,15 +108,21 @@ function cabinetry({box,rod,line,lathe,part,slab}){
   for(const y of [1073,1075,1079,1081])for(const h of [.77,.782,.794])
     box('linen',308.12,y,h,.12,1.18,.002);
   for(const h of [.38,.418,.456,.494])box('iron',308.07,1077,h,.11,38,.003);
+  }
   // Coffee station, espresso cups and a pair of boards against the backsplash.
+  if(!workside?.coffee){
   slab('iron',273,895,.934,33,29,.035,.03);
   slab('iron',262,895,.969,11,29,.279,.023);
   slab('coffee',272,895,1.171,31,29,.11,.026);
+  }
   for(const y of [888,902]){
+    if(!workside?.coffee){
     rod('brass',287.7,y,1.229,.018,.011,'static','x');
     rod('iron',280,y,1.15,.012,.047);
-    lathe('cream',280,y,.969,[[0,0],[.029,0],[.041,.069],[.04,.073],[.036,.073],[.032,.019],[0,.018]]);
-    part('cream',new T.TorusGeometry(.019,.004,6,16),V(283.8,y,1.012));
+    }
+    const cupX=workside?.coffee?297:280, cupY=workside?.coffee?y+24:y;
+    lathe('cream',cupX,cupY,.950,[[0,0],[.029,0],[.041,.069],[.04,.073],[.036,.073],[.032,.019],[0,.018]]);
+    part('cream',new T.TorusGeometry(.019,.004,6,16),V(cupX+3.8,cupY,.993));
   }
   for(const [y,h,k] of [[928,.189,'cream'],[943,.147,'moss'],[958,.162,'cream']]){
     rod(k,266,y,.934+h/2,.069,h);rod('wood',266,y,.942+h,.07,.016);
@@ -121,18 +133,23 @@ function cabinetry({box,rod,line,lathe,part,slab}){
   lathe('iron',283,1020,.934,[[0,0],[.04,0],[.054,.018],[.054,.168],[.015,.221],[.015,.258],[0,.258]]);
   rod('brass',283,1020,1.196,.014,.013);
 }
-function dining({box,part,slab,line,lathe,rod,ball}){
+function dining({box,part,slab,line,lathe,rod,ball}, assetDining){
+  if(!assetDining){
   slab('stone',423,965,.74,127,65,.055,.21);
   slab('wood',423,965,.71,118,54,.03,.18);
+  }
   for(const x of [388,458]){
+    if(!assetDining){
     rod('wood',x,965,.369,.134,.682,'static','y',.114);
     rod('brass',x,965,.014,.131,.028);
     for(let i=0;i<28;i++){
       const a=i*Math.PI/14,at=(r,h)=>[x+r*Math.cos(a),965+r*Math.sin(a),h];
       line('wood',at(11.96,.028),at(10.16,.71),.011);
     }
+    }
     for(const side of [-1,1]){
       const y=965+51*side;
+      if(!assetDining){
       for(const i of [-1,1])for(const j of [-1,1]){
         const pos=(r,h)=>[x+i*r,y+j*(r-1.5),h];
         line('brass',pos(16,.001),pos(15.8,.034),.014);
@@ -146,13 +163,24 @@ function dining({box,part,slab,line,lathe,rod,ball}){
       shape.quadraticCurveTo(.194,-.047,.169,0);shape.bezierCurveTo(.158,.17,-.158,.17,-.169,0);
       shape.quadraticCurveTo(-.194,-.047,-.216,0);
       const back=new T.ExtrudeGeometry(shape,{depth:.319,bevelThickness:.018,bevelSize:.009,bevelSegments:4,curveSegments:20});
+      // Shape the same upholstered shell: dip at the sides, narrower crown and
+      // slight lean. Keep seat, legs, footprint, and the original batch.
+      const pos=back.attributes.position;
+      for(let i=0;i<pos.count;i++){
+        const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+        const t=T.MathUtils.smoothstep(z,.03,.319);
+        const edge=T.MathUtils.clamp(Math.abs(x)/.225,0,1);
+        pos.setXYZ(i,x*(1.-.075*t),y+.046*t,z-(.018+.067*edge**2)*t);
+      }
+      back.computeVertexNormals();
       back.rotateX(-Math.PI/2).rotateY(side===1?Math.PI:0);
       part('moss',back,V(x,y+1.1*side,.485));
-      // Upholstery seam follows the curved backrest.
-      const top=new T.CubicBezierCurve3(new T.Vector3(-.216,.784,0),new T.Vector3(-.206,.784,side*.235),
-        new T.Vector3(.206,.784,side*.235),new T.Vector3(.216,.784,0));
-      part('moss',new T.TubeGeometry(top,30,.0035,6,false),V(x,y+1.1*side,0));
+      // Seams are part of the existing upholstery material batch.
+      const top=new T.CubicBezierCurve3(new T.Vector3(-.192,.720,side*.047),new T.Vector3(-.187,.821,side*.27),
+        new T.Vector3(.187,.821,side*.27),new T.Vector3(.192,.720,side*.047));
+      part('moss',new T.TubeGeometry(top,30,.0029,6,false),V(x,y+1.1*side,0));
       for(const i of [-1,1])line('wood',[x+13*i,y+side*9,.403],[x+i*13,y+side*10,.61],.012);
+      }
       const py=965+side*16;
       // Small glazed espresso cups, with a rolled lip and a curved handle.
       const cx=x+(x<423?23:-23),cy=py-6*side;
@@ -234,10 +262,11 @@ function volume(root){
   tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true;
   return tex;
 }
-function shader(shared,maps){
+function shader(shared,maps,wood){
   return new T.ShaderMaterial({
+    defines:wood?{REAL_VENEER:1}:{},
     uniforms:{sw:switches,roomRadiance:shared.roomRadiance,field:{value:null},sunMatrix:shared.sunMatrix,sunDepth:shared.sunDepth,sunVector:shared.sunVector,leafEdge:shared.loggiaLeaf,day:shared.day,lamp:shared.light,power:{value:1},film:shared.film,
-      veneer:{value:maps.wood},stucco:{value:maps.plaster},trav:{value:maps.stone}},
+      woodColor:{value:wood?.[0]??null},woodNormal:{value:wood?.[1]??null},woodARM:{value:wood?.[2]??null},veneer:{value:maps.wood},stucco:{value:maps.plaster},trav:{value:maps.stone}},
     vertexShader:`
       attribute float finishId;
       varying float id;
@@ -255,7 +284,7 @@ function shader(shared,maps){
       uniform mat4 sunMatrix;
       uniform vec3 sunVector;
       uniform vec4 leafEdge;
-      uniform sampler2D trav,veneer,stucco;
+      uniform sampler2D trav,veneer,stucco,woodColor,woodNormal,woodARM;
       varying vec3 P,N;
       varying float id;
       float soft(float x){return 1./(1.+x*x);}
@@ -280,7 +309,9 @@ function shader(shared,maps){
           float u=dot(s+sunVector.xz*t-leafEdge.xy,normalize(axis));
           float z=P.y+t*sunVector.y/90.;
           float f=.85+.011*max(t,0.);
-          aperture-=smoothstep(2.,4.,t)*(1.-smoothstep(-f,f,max(max(-u,u-length(axis)),(z-2.207)*90.)));
+          float hitLeaf=smoothstep(2.,4.,t)*(1.-smoothstep(-f,f,max(max(-u,u-length(axis)),(z-2.207)*90.)));
+          float glazing=1.-smoothstep(-1.,1.,max(max(2.5-u,u-length(axis)+2.5),max(.072-z,z-2.15)*90.));
+          aperture-=hitLeaf*(1.-.79*glazing);
         }
         vec3 q=(sunMatrix*vec4(P+n*.009,1.)).xyz*.5+.5;
         q.z-=.00043;
@@ -338,7 +369,14 @@ function shader(shared,maps){
         e*=.76+.31*smoothstep(.1,.97,room.a);
         e+=day*room.r*vec3(.095,.118,.139)*(.48+.52*max(0.,n.y));
         e+=lamp*vec3(.076,.045,.021)*room.b*ao;
-        e+=sun(n,s)*vec3(1.45,1.17,.85);
+        float worksideMask=1.-smoothstep(308.,330.,x);
+        float windowBounce=day*worksideMask*soft((y-929.)/198.)
+          *(.25+.75*max(0.,dot(n,normalize(vec3(.50,.28,-.81)))));
+        // Local bounced sky from the broad glazed opening, not a new lamp.
+        float fromOpening=soft((y-840.)/186.)*soft((x-386.)/96.)*(.48+.52*max(0.,n.y));
+        e+=vec3(.17,.187,.214)*windowBounce*mix(.68,1.,room.a);
+        e+=vec3(.061,.076,.095)*day*fromOpening*(.53+.47*room.a);
+        e+=sun(n,s)*vec3(1.45,1.17,.85)*mix(1.,.82,worksideMask);
         float rim=pow(max(0.,1.-abs(dot(n,v))),3.);
         float spec=pow(max(0.,dot(ray,normalize(vec3(.23,.45,-.83)))),12.);
         float light=(day*.67+lamp*.29+pool*.32)*ao;
@@ -349,11 +387,43 @@ function shader(shared,maps){
         float reflection=windowSpec+.42*lamp*streak+.36*spec*light;
         vec3 c;
         if(id<.5){
+          #ifdef REAL_VENEER
+            if(x<311.&&abs(n.x)>.68&&h<2.8){
+              // X-facing cabinet panels: metre-based veneer mapping, separate leaf
+              // offsets, and the actual normal / satin roughness of the source.
+              float module=floor((y-865.)/60.5);
+              vec2 woodUV=vec2(P.z*.83+.231*module,h*.91+.071*module);
+              vec3 al=texture2D(woodColor,woodUV).rgb;
+              vec3 relief=texture2D(woodNormal,woodUV).xyz*2.-1.;
+              vec3 detail=texture2D(woodARM,woodUV).rgb;
+              vec3 nn=normalize(n+.21*vec3(0.,relief.y,relief.x));
+              vec3 rv=reflect(-v,nn);
+              float varnish=pow(max(0.,dot(rv,normalize(vec3(.55,.47,-.69)))),mix(39.,8.,detail.g));
+              vec3 albedo=vec3(.064,.044,.027)+pow(al,vec3(1.55))*vec3(.66,.59,.50);
+              vec3 coat=albedo*e*mix(.8,1.,detail.r)+varnish*.044*light
+                +reflection*vec3(.023,.026,.028)*(1.-.48*detail.g);
+              coat=coat/(1.+.29*coat);
+              if(film<.5)coat=pow(max(coat,vec3(0.)),vec3(.454545));
+              gl_FragColor=vec4(coat,1.);return;
+            }
+          #endif
           vec3 grain=texture2D(veneer,uv.yx*vec2(.43,.91)+.22*floor((y-865.)/60.5)).rgb;
-          c=(vec3(.037,.016,.008)+pow(grain,vec3(.91))*vec3(.55,.383,.234))*e+.039*light*(spec+rim)+vec3(.035,.041,.046)*reflection;
+          grain=mix(grain,vec3(dot(grain,vec3(.299,.587,.114))),.25);
+          c=(vec3(.039,.022,.012)+pow(grain,vec3(.95))*vec3(.54,.416,.294))*e+.027*light*(spec+rim)+vec3(.026,.029,.032)*reflection;
         }else if(id<1.5){
           vec3 vein=texture2D(trav,uv*.61).rgb;
-          c=(vec3(.183,.14,.106)+.799*vein)*e+.071*light*(spec+rim)+.09*reflection;
+          // Distinguish honed vertical stone from the work surface without another map.
+          bool wallStone=x<258.&&h>.943&&h<1.57&&abs(n.y)<.36;
+          vec3 base=wallStone?vec3(.173,.156,.133)+.69*vein:vec3(.218,.195,.162)+.71*vein;
+          float spread=soft((ray.y-.25)*7.);
+          if(wallStone){
+            // Large fitted slabs in the current backsplash footprint, with
+            // one vertical joint per 120 cm and a matte wall finish.
+            float f=abs(fract((y-848.)/108.+.5)-.5)*108.;
+            float joint=1.-smoothstep(.09,.25,f);
+            base=mix(base*vec3(.95,1.01,1.06),vec3(.31,.27,.22),joint*.57);
+          }
+          c=base*e+light*(wallStone?.026:.059)*(spec+rim)+reflection*(wallStone?.028:.062)*(.69+.31*spread);
         }else if(id<2.5){
           c=(vec3(.74,.679,.562)+.064*(texture2D(stucco,uv).rgb-.65))*e+.039*light*(spec+rim);
         }else if(id<5.5){
@@ -366,17 +436,31 @@ function shader(shared,maps){
           vec2 thread=uv*vec2(1160.,1740.);
           vec2 weave=sin(thread)*(1.-smoothstep(vec2(1.),vec2(4.),fwidth(thread)));
           float nap=.81+.128*n.x-.15*n.z+.09*n.y;
-          c=(textile*(.68+.61*texture2D(stucco,uv*3.).r+.074*(weave.x+weave.y))*nap+rim*.19)*e;
-          if(id>6.5)c*=.85+.15*smoothstep(.5,.72,h);
+          c=(textile*(.78+.49*texture2D(stucco,uv*3.).r+.055*(weave.x+weave.y))*nap+rim*(id>6.5?.12:.16))*e;
+          if(id>6.5)c*=.93+.12*smoothstep(.50,.72,h);
         }else if(id<8.5){
-          c=coast(vec2((965.-y)/103.+.5,(h-1.115)/.936))*e*(.88+.215*texture2D(stucco,uv*3.).r);
+          vec2 printUV=vec2((965.-y)/103.+.5,(h-1.115)/.936);
+          vec3 ink=coast(printUV);
+          // Retain the picture composition; model matte fine-art paper and a
+          // quieter pigment range instead of adding a new texture.
+          float paper=texture2D(stucco,printUV*1.7).r;
+          float luminance=dot(ink,vec3(.299,.587,.114));
+          ink=mix(ink,vec3(luminance)*vec3(1.07,1.,.91),.32);
+          c=(ink*.89+vec3(.062,.044,.023))*(.89+.19*paper)*e;
         }else if(id<10.5){
           float glow;
           if(id<9.5)glow=x<406.?sw[11]:x>440.?sw[12]:sw[7];
           else if(x<310.)glow=sw[13];
           else if(x<370.)glow=sw[17+int(clamp(floor((y-865.)/112.+.5),0.,3.))];
           else glow=abs(y-965.)<30.?sw[16]:y<965.?sw[14]:sw[15];
-          c=(vec3(1.53,1.08,.62)*glow+.43*e)*(.49+.51*abs(dot(n,v)));
+          if(id<9.5){
+            // Keep the actual light switches and spill. Shape the glowing shade
+            // so it reads as a diffuser with a soft highlight, not a flat disc.
+            float center=x<406.?1.81:x>440.?1.88:1.68;
+            float tones=.64+.24*smoothstep(.16,.84,dot(normalize(vec3(-.37,.73,-.46)),n)*.5+.5)
+              +.16*(1.-smoothstep(.0,.115,abs(h-center+.023)));
+            c=(vec3(.76,.655,.49)*glow*tones+.48*e)*(.69+.31*abs(dot(n,v)));
+          }else c=(vec3(1.53,1.08,.62)*glow+.43*e)*(.49+.51*abs(dot(n,v)));
         }else if(id<11.5)c=vec3(.084,.174,.047)*e;
         else if(id<12.5)c=vec3(.092,.063,.035)*e+.047*light*(spec+rim);
         else c=vec3(.397,.103,.041)*e*(.88+.16*texture2D(stucco,uv*3.).r)+.04*reflection;
@@ -387,11 +471,13 @@ function shader(shared,maps){
       }`
   });
 }
-export function installKitchen(root,shared,maps){
+export function installKitchen(root,shared,maps,assets,workside){
   unfit(root);
   const b=tools(kit(palette,'Kitchen'));
-  cabinetry(b);dining(b);
-  const material=shader(shared,maps);
+  cabinetry(b,workside);dining(b,!!assets);
+  const material=shader(shared,maps,workside?.wood);
   b.finish(root,material);
   material.uniforms.field.value=volume(root);
+  placeDiningAssets(root,assets,shared);
+  placeWorkside(root,workside,shared);
 }

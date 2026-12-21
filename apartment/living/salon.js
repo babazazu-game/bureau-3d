@@ -1,4 +1,4 @@
-import {switches,uniformCode} from './circuits.js?v=rooms1';
+import {switches,uniformCode} from './circuits.js?v=20261221-r8';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
 import {weaveNormal,captureEnv} from './dawn.js';
 

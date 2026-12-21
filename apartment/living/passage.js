@@ -1,4 +1,4 @@
-import {switches,uniformCode} from './circuits.js?v=rooms1';
+import {switches,uniformCode} from './circuits.js?v=20261221-r8';
 import * as T from 'three';
 
 // Plan units are 1/90 m. Each action is a single batch, including door hardware.
@@ -48,7 +48,8 @@ export function kit(palette=finishes,zone='Passage'){
   }
   return {box,rod,ball,line,part,finish};
 }
-function clearOld(root){
+function clearOld(root,plan){
+  const renew=plan.doors.filter(d=>["door1","door4","door5","door6","door7"].includes(d.id));
   for(const obj of [...root.children]){
     const {action,finish,custom,salon}=obj.userData;
     if(custom||salon||!obj.isMesh)continue;
@@ -63,6 +64,18 @@ function clearOld(root){
       // The original oak reveals on the double door have exactly the same
       // x faces as the new bronze jambs. Retain only the new lining.
       if(finish==='oak'&&x>620&&x<749&&y>1164&&y<1184)continue;
+      // Remove the base-model oak jamb inside each replaced doorway, without
+      // touching the wall mesh or the two original living-room leaves.
+      if(finish==='oak'&&renew.some(d=>{
+        const minX=Math.min(d.x,d.x+d.dx)-(d.dx?4.6:10.5);
+        const maxX=Math.max(d.x,d.x+d.dx)+(d.dx?4.6:10.5);
+        const minY=Math.min(d.y,d.y+d.dy)-(d.dy?4.6:10.5);
+        const maxY=Math.max(d.y,d.y+d.dy)+(d.dy?4.6:10.5);
+        return [u,v,w].every(k=>{
+          const xx=500+90*a[k],yy=1174+90*a[k+2];
+          return xx>minX&&xx<maxX&&yy>minY&&yy<maxY;
+        });
+      }))continue;
       const console=x>448&&x<615&&y>1380&&y<1426;
       const relief=x>=811&&x<823&&y>1432&&y<1510;
       const spots=action==='roof'&&x>811&&x<923&&y>1180&&y<1666;
@@ -73,25 +86,35 @@ function clearOld(root){
   }
 }
 function doorSet(b,d){
-  const {box,rod}=b,span=Math.abs(d.dx||d.dy),horiz=!!d.dx,sign=Math.sign(d.dx||d.dy);
+  const {box,rod,line}=b,span=Math.abs(d.dx||d.dy),horiz=!!d.dx,sign=Math.sign(d.dx||d.dy);
   const g=d.id,mid=span*.5*sign,at=(u,v)=>horiz?[d.x+u,d.y+v]:[d.x+v,d.y+u];
   const panel=(k,u,v,z,w,t,h,target=g)=>box(k,...at(u,v),z,horiz?w:t,horiz?t:w,h,target);
   const inside=g==='door1'||g==='door4'?1:-1;
-  const offset=inside*(horiz?(g==='door7'?5.7:6.2):g==='door1'?6.2:7.2);
-  panel('walnut',mid,0,.012,span,3.6,2.19);
-  for(const s of [-1,1]){
-    panel('bronze',mid+s*(span*.5+1.73),offset,.004,3.8,1.74,2.199,'static');
-    panel('walnut',mid+s*(span*.5+2.54),offset+inside*.97,.004,2.45,.42,2.199,'static');
-    panel('bronze',mid+s*(span*.5-1.01),0,.015,1.5,3.75,2.18);
-    panel('gold',sign*25.9,s*1.84,.015,.18,.12,2.181);
+  const off=g==='door7'?5.7:horiz||g==='door1'?6.2:7.2;
+  const width=span-.78;
+  // Sober matte fronts on the passage, warmer veneer towards the bedrooms.
+  panel('bronze',mid,0,.013,width,3.18,2.179);
+  for(const side of [-1,1]){
+    const timber=(g==='door4'||g==='door7')&&side!==inside;
+    panel(timber?'walnut':'plaster',mid,side*1.61,.016,width-.24,.24,2.174);
+    for(const edge of [-1,1]){
+      const u=mid+edge*(span*.5+1.22);
+      panel('bronze',u,side*off,.011,1.64,2.02,2.191,'static');
+      panel('black',u-edge*.82,side*(off-.89),.012,.39,1.01,2.190,'static');
+    }
+    panel('bronze',mid,side*off,2.194,span+3.35,2.02,.032,'static');
+    panel('black',mid,side*(off-.88),2.191,span+.46,1.08,.009,'static');
+    // Softly radiused straight lever on a compact dark rosette.
     const h=sign*(span-8.8),axis=horiz?'z':'x';
-    rod('bronze',...at(h,s*2.06),1.015,.031,.009,g,axis);
-    rod('gold',...at(h,s*4.14),1.015,.012,.05,g,axis);
-    rod('gold',...at(h-sign*4.99,s*6.18),1.015,.011,.133,g,horiz?'x':'z');
-    rod('bronze',...at(h,s*2.02),.926,.019,.009,g,axis);
+    rod('black',...at(h,side*1.86),1.003,.023,.006,g,axis);
+    rod('bronze',...at(h,side*3.45),1.003,.012,.042,g,axis);
+    line('bronze',[...at(h,side*5.17),1.003],[...at(h-sign*8.72,side*5.17),1.003],.0108,g);
+    b.ball('bronze',...at(h-sign*8.72,side*5.17),1.003,.0108,.0108,.0108,g);
+    if(g==='door5'||g==='door6'){
+      rod('black',...at(h,side*1.81),.932,.016,.0058,g,axis);
+      rod('bronze',...at(h,side*2.11),.932,.0074,.007,g,axis);
+    }
   }
-  panel('bronze',mid,offset,2.204,span+7.45,1.9,.051,'static');
-  panel('walnut',mid,offset,2.256,span+7.45,1.7,.487,'static');
 }
 function architecture(b,returnX){
   const {box,rod}=b;
@@ -114,7 +137,7 @@ function architecture(b,returnX){
     wall(...span);
   }
   for(const span of [[returnX,1288,1667,1],[923,1272,1456,-1],[923,1536,1667,-1],[654,1288,1323,-1],[654,1403,1426,-1],[424,1285,1309,1],[424,1403,1426,1]])wall(...span,true);
-  for(const [x,y,w] of [[684,1180.64,126],[869,1665.4,110],[878,1180.42,88]]){
+  for(const [x,y,w] of [[684,1180.64,126]]){
     box('walnut',x,y,2.254,w,1.42,.49);
     box('bronze',x,y,2.215,w,1.72,.039);
   }
@@ -122,22 +145,23 @@ function architecture(b,returnX){
     box('walnut',x,1180.38,.004,6.44,2.62,2.204);
     box('bronze',x+(x<684?2.98:-2.98),1181.66,.004,.42,.21,2.202);
   }
-  for(const x of [820,916.9])box('walnut',x,1665,.005,x<855?17:11.6,1.68,2.245);
+
   // Continuous inside corner from the bedroom architrave to the WC.
   box('walnut',921.39,1180.27,.003,3.79,2.48,2.741);
   box('walnut',921.66,1186.15,.003,2.56,9.28,2.741);
   box('bronze',920.22,1181.73,.003,.51,.53,2.741);
   box('gold',920.04,1181.83,.019,.22,.22,2.711);
-  // Flush entry cladding with a pull, a peephole and fluted jambs.
-  box('walnut',418.6,1356,.012,4.8,92.8,2.222);
+  // Fixed apartment entrance: distinct darker leaf, aligned to the old recess.
+  box('walnut',418.6,1356,.012,4.8,92.8,2.209);
+  box('bronze',421.06,1356,.018,.34,92.1,2.191);
+  box('walnut',421.28,1356,.022,.18,90.7,2.180);
   box('bronze',422,1356,.009,2.3,93,.013);
-  box('walnut',425.1,1356,2.248,1.7,95,.49);
-  for(const y of [1309.3,1402.7])box('bronze',423,y,.006,4,2.77,2.25);
-  box('bronze',423,1356,2.214,4,95,.036);
-  box('bronze',422.7,1320,.803,1.84,5.36,.437);
-  rod('gold',427,1320,1.026,.012,.265);
-  for(const h of [.928,1.12])rod('gold',425,1320,h,.009,.055,'static','x');
-  rod('gold',421.43,1356,1.552,.013,.011,'static','x');
+  for(const y of [1309.3,1402.7])box('bronze',423,y,.006,3.1,1.74,2.224);
+  box('bronze',423,1356,2.204,3.1,94.8,.026);
+  box('black',422.73,1320,.852,.61,3.22,.341);
+  rod('bronze',425.85,1320,1.025,.0113,.254);
+  for(const h of [.927,1.12])rod('bronze',424.4,1320,h,.0087,.028,'static','x');
+  rod('black',421.44,1356,1.55,.013,.011,'static','x');
   // Recessed slot with a dark return and narrow, separately emissive diffuser.
   for(const [x,y,w,d] of [[818,1476,5,367],[716,1186,402,4.3],[651,1280,270,4],[535,1416,198,5]]){
     strip('bronze',x,y,w,d,.025,2.723);
@@ -280,8 +304,12 @@ function material(shared,maps){
         int spotId=56+spot*2;
         float pairOn=mix(sw[spotId],sw[spotId+1],smoothstep(sy-18.,sy+18.,y));
         float wallOn=y<1465.?sw[54]:sw[55];
+        float corridor=smoothstep(810.,834.,x)*smoothstep(1176.,1214.,y);
+        float evening=(1.-day)*corridor;
+        float spotDim=1.-.67*evening;
+        float hallCove=1.-.19*evening;
         float lamp=mix(.15*(sw[8]+sw[49])+.12*(sw[51]+sw[52]+sw[53])+.10*(sw[46]+sw[47]+sw[48])+.04*pairOn,
-          .26*sw[50]+.17*(sw[54]+sw[55])+.4*pairOn,smoothstep(801.,839.,x));
+          .26*sw[50]*hallCove+.17*(sw[54]+sw[55])+.4*pairOn*spotDim,smoothstep(801.,839.,x));
         float curtain=.39+.61*openings.x;
         float crossHall=1.-smoothstep(1276.,1320.,y);
         float hall=1.-smoothstep(791.,828.,x);
@@ -296,7 +324,7 @@ function material(shared,maps){
         float ao=mix(.76,1.,smoothstep(.0,.25,min(h,2.75-h)))*wall+(1.-wall)*mix(.72,1.,smoothstep(0.,20.,border));
         float z=max(0.,abs(h-1.567)-.29);
         float sconces=soft(length(vec3(x-818.,min(abs(y-1371.),abs(y-1562.)),z*90.))/18.);
-        float cove=soft((2.72-h)/.226)*(.18*lamp+.86*sw[50]*soft((x-815.)/32.)+.9*sw[51]*soft((y-1183.)/32.)+.77*sw[53]*soft((y-1418.)/23.)+.63*sw[52]*soft((y-1280.)/26.));
+        float cove=soft((2.72-h)/.226)*(.18*lamp+.86*sw[50]*hallCove*soft((x-815.)/32.)+.9*sw[51]*soft((y-1183.)/32.)+.77*sw[53]*soft((y-1418.)/23.)+.63*sw[52]*soft((y-1280.)/26.));
         vec2 edge=abs(vec2(x-540.,(h-1.636)*90.))-vec2(42.,70.);
         float back=soft(length(max(edge,0.))/10.)*soft((y-1423.)/12.);
         float under=soft((y-1415.)/22.)*(1.-smoothstep(62.,75.,abs(x-532.)))*(1.-smoothstep(.14,.45,h));
@@ -305,8 +333,15 @@ function material(shared,maps){
         float globe=.58*sw[8]*soft(length(vec3(x-582.,y-1237.,(h-2.27)*90.))/67.)+.42*sw[49]*soft(length(vec3(x-600.,y-1245.,(h-2.44)*90.))/67.);
         vec3 warm=vec3(1.,.688,.389);
         vec3 energy=vec3(.046,.062,.099)+ambient*sky*vec3(.75,.91,1.12)
-          +lamp*vec3(.498,.391,.302)*diffuse+warm*(.247*pool*pairOn+.72*cove+1.52*sconces*wallOn+.88*back*sw[46]+.99*under*sw[47]+.65*pic*sw[48])
+          +lamp*vec3(.498,.391,.302)*diffuse+warm*(.247*pool*pairOn*spotDim+.72*cove+1.52*sconces*wallOn+.88*back*sw[46]+.99*under*sw[47]+.65*pic*sw[48])
           +warm*.72*globe;
+        // The existing concealed strip lightly washes the opposing matte wall.
+        // It is not a new lamp, and its switch controls the entire contribution.
+        float approach=smoothstep(1366.,1450.,y)*(1.-smoothstep(1642.,1675.,y));
+        float eastWall=smoothstep(878.,916.,x)*(1.-smoothstep(925.,938.,x));
+        float wallWash=approach*eastWall*max(-n.x,0.)*
+          soft((h-1.84)/.97)*(.42+.58*soft((2.72-h)/1.23));
+        energy+=evening*sw[50]*vec3(.232,.185,.138)*wallWash;
         energy*=ao;
         float u=Q.x+.916*Q.z;
         vec2 uv=vec2(u,h);
@@ -329,8 +364,8 @@ function material(shared,maps){
           c=mix(vec3(.068,.038,.024),vec3(.76,.469,.22),brass)*(.21+energy)*spec;
         }else if(id<5.5||id>13.5){
           float lit;
-          if(id<5.5)lit=h>2.65?sw[spotId+(y>sy?1:0)]:x<620.?(x<593.?sw[8]:sw[49]):wallOn;
-          else if(h>2.65)lit=y>1290.?(x>811.?sw[50]:sw[53]):(y<1250.?sw[51]:sw[52]);
+          if(id<5.5)lit=h>2.65?sw[spotId+(y>sy?1:0)]*spotDim:x<620.?(x<593.?sw[8]:sw[49]):wallOn;
+          else if(h>2.65)lit=y>1290.?(x>811.?sw[50]*hallCove:sw[53]):(y<1250.?sw[51]:sw[52]);
           else lit=x>660.?sw[48]:h<.5?sw[47]:sw[46];
           c=(.23*energy+vec3(1.69,1.22,.746)*lit)*(.72+.28*abs(dot(n,v)));
         }else if(id<6.5){
@@ -363,7 +398,7 @@ function material(shared,maps){
 }
 
 export function installPassage(root,plan,shared,maps){
-  clearOld(root);
+  clearOld(root,plan);
   const b=kit();
   // Older base meshes were exported at 89 plan units per metre. Read the
   // actual face of the long return without rescaling adjacent rooms.

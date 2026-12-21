@@ -10,7 +10,7 @@
 <link rel="modulepreload" href="vendor/three.js">
 <link rel="modulepreload" href="vendor/loaders/GLTFLoader.js">
 <link rel="modulepreload" href="vendor/utils/BufferGeometryUtils.js">
-<link rel="modulepreload" href="living/finish.js?v=20261221-r7">
+<link rel="modulepreload" href="living/finish.js?v=20261221-r8">
 <link rel="preload" href="plan.json?v=20261221-r2" as="fetch" crossorigin>
 <link rel="preload" href="arena.glb?v=20261221-r2" as="fetch" crossorigin>
 <link rel="modulepreload" href="living/salon.js?v=20261221-r7">
@@ -24,8 +24,8 @@
  [role=switch][aria-checked=true]::after{background:radial-gradient(circle at 28px 50%,white 8px,transparent 9px),#a35e35}
  dialog:has(.light-list){margin:auto 18px auto auto;padding:22px;max-width:calc(100vw - 36px)}
  dialog:has(.light-list)::backdrop{backdrop-filter:none;background:#13090016}
- @media(max-width:650px){dialog:has(.light-list){margin:auto auto 12px}.light-list{max-height:34dvh}.brand svg{display:none}.brand small{max-width:calc(100vw - 213px)}}
- @media(max-width:375px){.brand small{display:none}.brand strong{font-size:15px}}
+ @media(max-width:650px){dialog:has(.light-list){margin:auto auto 12px}.light-list{max-height:34dvh}.brand small{white-space:nowrap}}
+ @media(max-width:375px){.brand strong{font-size:15px}.brand small{font-size:9px}.brand i{margin:0 1px}}
  </style>
 </head>
 <body>
@@ -33,8 +33,7 @@
 <div class="vignette"></div>
 <header>
   <div class="brand">
-    <svg viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 33V10L20 3v30M10 33V14l4-2v21M20 10l13 6v17M26 18v15M2 33h34"/></svg>
-    <div><strong>Arena Towers</strong><small>Астана <i></i> 3 комнаты <i></i> 85,63 м²</small></div>
+    <div><strong>Arena Towers</strong><small>Астана <i></i> 85,63 м²</small></div>
   </div>
   <div class="tools glass">
     <button id="time" data-icon="sun" aria-label="Включить вечер"></button>
@@ -71,5 +70,5 @@
   <div id="content"></div>
 </dialog>
 <div id="boot"><div class="intro">Arena Towers</div><span id="stage">Загружаем квартиру</span><progress id="progress" max="7" value="0"></progress></div>
-<script type="module" src="living/tour.js?v=20261221-r7"></script>
+<script type="module" src="living/tour.js?v=20261221-r8"></script>
 </body></html>
