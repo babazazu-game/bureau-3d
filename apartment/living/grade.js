@@ -19,21 +19,30 @@ void main(){
   vec3 rv = normalize(vec3(cos(n1 * 6.2831853), sin(n1 * 6.2831853), 0.0));
   vec3 T = normalize(rv - N * dot(rv, N)), B = cross(N, T);
   float occ = 0.0, wsum = 0.0;
+  // Rotate the tangent basis once. The 20 golden-angle taps remain fixed.
+  vec3 U=T*rv.x+B*rv.y, V=B*rv.x-T*rv.y;
+  vec2 focal=.5*vec2(uProj[0][0],uProj[1][1]);
+  vec2 centre=.5-.5*uProj[2].xy;
   const int NS = 20;
-  for (int i = 0; i < NS; i++) {
-    float fi = (float(i) + n2) / float(NS);
-    float a = float(i) * 2.399963 + n1 * 6.2831853;
+  #pragma unroll_loop_start
+  for ( int i = 0; i < 20; i ++ ) {
+   {
+    float fi = (float(UNROLLED_LOOP_INDEX) + n2) / float(NS);
+    float a = float(UNROLLED_LOOP_INDEX) * 2.399963;
     float cz = sqrt(1.0 - fi * 0.92), sr = sqrt(1.0 - cz * cz);
-    vec3 dir = T * (cos(a) * sr) + B * (sin(a) * sr) + N * cz;
+    vec3 dir = (U*cos(a)+V*sin(a))*sr+N*cz;
     float rad = uRadius * mix(0.12, 1.0, fract(fi * 7.31 + n1) * fract(fi * 7.31 + n1));
     vec3 S = P + dir * rad + N * 0.004;
-    vec4 c = uProj * vec4(S, 1.0); vec2 suv = c.xy / c.w * 0.5 + 0.5;
-    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
-    float sz = viewPos(suv).z;
+    vec2 suv=centre-focal*S.xy/S.z;
+    float d=texture2D(tDepth,suv).x;
+    float sz=uProjInv[3][2]/(uProjInv[2][3]*(d*2.-1.)+uProjInv[3][3]);
+    cz*=float(all(greaterThanEqual(suv,vec2(0.)))&&all(lessThanEqual(suv,vec2(1.))));
     float diff = sz - S.z;                       // >0: geometry in front of the sample
     float range = smoothstep(0.0, 1.0, uRadius / max(1e-4, abs(P.z - sz)));
     occ += step(0.0025, diff) * range * cz; wsum += cz;
+   }
   }
+  #pragma unroll_loop_end
   float ao = 1.0 - occ / max(wsum, 1e-4);
   gl_FragColor = vec4(ao, min(-P.z*.12,1.), 0.0, 1.0);
 }`;

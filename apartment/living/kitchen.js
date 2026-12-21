@@ -1,4 +1,4 @@
-import {probeGL} from './field.js?v=20261221-r4';
+import {probeGL} from './field.js?v=20261221-r7';
 import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
 import {kit,V} from './passage.js?v=rooms1';

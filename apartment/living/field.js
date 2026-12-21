@@ -5,7 +5,7 @@ import * as T from 'three';
 export async function lightField(){
   const W=72,H=120,D=192;
   try{
-    const r=await fetch('living/indirect.bin?v=20261221-r4',{signal:AbortSignal.timeout(12000)});
+    const r=await fetch('living/indirect.bin?v=20261221-r7',{signal:AbortSignal.timeout(12000)});
     if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
     if(raw.byteLength!==W*H*D*4)throw Error('Unexpected grid size');

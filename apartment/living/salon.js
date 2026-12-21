@@ -125,7 +125,7 @@ export async function prepareSalon(){
     const emit=d.emit||[0,0,0,0];
     m.customProgramCacheKey=()=>[finish,!!irradiance,fabric,finish==='stone',finish==='floor',local,!!d.emit].join('/');
     m.onBeforeCompile=s=>{
-      Object.assign(s.uniforms,{roomFilm:common.film,sw:switches,sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
+      Object.assign(s.uniforms,{uniformWarm:common.salonUniform,roomFilm:common.film,sw:switches,sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
         roomOpen:common.openings,roomPower:power,readingOn:common.salonLamp,
         roomEmit:{value:new T.Vector3(...emit.slice(0,3)).multiplyScalar(emit[3])}});
       s.vertexShader='varying vec3 salonP;\n'+s.vertexShader.replace('#include <project_vertex>',
@@ -138,7 +138,10 @@ export async function prepareSalon(){
         uniform sampler2D roomWarm,roomReading;
         ${uniformCode}
         uniform float roomFilm,roomDay,roomPower,readingOn;
+        uniform float uniformWarm;
         float localWarm(vec3 pos){
+          // All emitters equal: the normalized weighted sum is exactly that value.
+          if(uniformWarm>=0.)return uniformWarm;
           vec2 q=pos.xz*90.+vec2(500.,1174.);
           // Split the baked warm map by smooth influence around each emitter.
           float weight=0.,lit=0.;

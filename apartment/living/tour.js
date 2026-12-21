@@ -1,18 +1,19 @@
 import {makePicker} from './pick.js?v=20261221-r4';
 import {addTowels} from './towels.js?v=20261221-r2';
-import {furnishPlan,installRooms} from './rooms.js?v=20261221-r2';
+import {furnishPlan,installRooms} from './rooms.js?v=20261221-r7';
 import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
 import {installPassage} from './passage.js?v=rooms1';
-import {installBedroom} from './bedroom.js?v=20261221-r4';
-import {installKitchen} from './kitchen.js?v=20261221-r4';
+import {installBedroom} from './bedroom.js?v=20261221-r7';
+import {installKitchen} from './kitchen.js?v=20261221-r7';
 import {entry} from './entry.js?v=rooms1';
-import {makeGrade} from './grade.js?v=20261221-r5';
-let film;
+import {makeGrade} from './grade.js?v=20261221-r7';
+import {depthShell,interiorBatches} from './visibility.js?v=20261221-r7';
+let film,shell,batches;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=20261221-r4';
-import {surfaces} from './finish.js?v=20261221-r4';
+import {prepareSalon,insertSalon} from './salon.js?v=20261221-r7';
+import {surfaces} from './finish.js?v=20261221-r7';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -344,6 +345,8 @@ function setLights(indices,on){
   // Legacy emitters merged in the base model take the mean of their actual bulbs.
   for(const [base,ids] of [[7,[7,11,12]],[8,[8,49]]])
     shared.bulbs.value[base]=ids.reduce((a,i)=>a+switches.value[i],0)/ids.length;
+  const first=switches.value[21];
+  shared.salonUniform.value=switches.value.subarray(21,36).every(v=>v===first)?first:-1;
   lights=switches.value.some(Boolean);
   shared.light.value=Number(lights);
   $('lights').classList.toggle('active',!lights);
@@ -616,7 +619,7 @@ $('help').onclick=()=>{
   content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка включает и выключает весь свет. Кнопка с ползунками открывает отдельные выключатели в каждой комнате.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
   const gl=renderer.getContext();
   const info=document.createElement('p');
-  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r6';
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r7';
   info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
   content.prepend(info);
 };
@@ -783,7 +786,8 @@ function reflectRoom(){
       mirrorCamera.projectionMatrixInverse.copy(mirrorCamera.projectionMatrix).invert();
       mirrorCamera.updateMatrixWorld();
       renderer.setRenderTarget(a.rt);
-      renderer.render(scene,mirrorCamera);
+      batches.begin(mirrorCamera,false);
+      try{renderer.render(scene,mirrorCamera);}finally{batches.end();}
       a.pose=key;
     }
   }finally{
@@ -817,7 +821,10 @@ function draw(){
   }
   reflectRoom();
   const graded=!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom());
-  film(scene,camera,graded,!overhead&&[rooms[2],rooms[3]].includes(currentRoom()));
+  shell.visible=!overhead;
+  if(!overhead)batches.begin(camera,true);
+  try{film(scene,camera,graded,!overhead&&[rooms[2],rooms[3]].includes(currentRoom()));}
+  finally{shell.visible=false;if(!overhead)batches.end();}
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
 }
@@ -917,7 +924,7 @@ async function run(){
   ]);
   model=gltf.scene;
   shared=colors.common;film=makeGrade(renderer,shared);
-  shared.salonLamp={value:1};shared.panorama={value:salon.skyline};
+  shared.salonUniform={value:1};shared.salonLamp={value:1};shared.panorama={value:salon.skyline};
   insertSalon(model,salon.geometry);
   entry(model,plan,shared,salon.entryMaps);
   installPassage(model,plan,shared,salon.entryMaps);
@@ -949,6 +956,15 @@ async function run(){
   canvas.addEventListener('webglcontextrestored',()=>{for(const a of panels||[])a.pose=null;salon.reflect(renderer,scene);refresh()});
   canvas.addEventListener('webglcontextrestored',captureSun);
   shared.floorMask.value=colors.contactMap(plan,model);
+  shell=depthShell(model,o=>['static','roof','television'].includes(o.userData.action));
+  scene.add(shell);
+  // The last four collision rectangles are window sills (arena.py).
+  // Keep openings, reveals, glass, moving doors and curtains out of the wall list.
+  const walls=plan.walls.slice(0,-4).map(([l,t,r,b])=>{
+    const a=toWorld(l,t),z=toWorld(r,b),axis=r-l<b-t?'x':'z',along=axis==='x'?'z':'x';
+    return {axis,along,at:(a[axis]+z[axis])/2,lo:a[along]+.035,hi:z[along]-.035,bottom:0,top:plan.height};
+  });
+  batches=interiorBatches(model,scene,{eligible:o=>o.userData.action==='static',walls});
   // Only the fallback needs a normal pass, GTAO and two denoising passes.
   if(!shared.baked.value&&(renderer.extensions.has('EXT_color_buffer_float')||
      renderer.extensions.has('EXT_color_buffer_half_float'))){

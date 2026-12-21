@@ -1,4 +1,4 @@
-import {lightField,probeGL} from './field.js?v=20261221-r4';
+import {lightField,probeGL} from './field.js?v=20261221-r7';
 import {switches,uniformCode} from './circuits.js?v=rooms1';
 import * as T from 'three';
 
@@ -142,7 +142,7 @@ export async function surfaces(plan,advance,maxSize=320){
     const alpha=key==='voile'?.29:key==='glass'?.22:1;
     const m=new T.ShaderMaterial({
       defines:{...(door?{VENEER_DOOR:1}:{}),...(baked?{STATIC_VOLUME:1}:{}),[key.toUpperCase()+'_FINISH']:1},
-      uniforms:{...common,albedo:{value:textures[texture]},tint:{value:tint},alpha:{value:alpha},
+      uniforms:{...common,linenMap:{value:textures.rough_linen},veneerMap:{value:textures.natural_walnut_veneer},albedo:{value:textures[texture]},tint:{value:tint},alpha:{value:alpha},
         tiling:{value:repeat},strength:{value:strength},power:{value:1}},
       side:['throw','cream','curtain','voile','olive'].includes(key)?T.DoubleSide:T.FrontSide,
       forceSinglePass:true,
@@ -178,7 +178,7 @@ export async function surfaces(plan,advance,maxSize=320){
         ${probeGL}
         uniform float film;
         uniform sampler2D panorama;
-        uniform sampler2D albedo, floorMask, occlusion;
+        uniform sampler2D albedo, floorMask, occlusion, linenMap, veneerMap;
         uniform vec2 viewport;
         uniform float day,light,power,television,tiling,alpha,strength,scale;
         ${uniformCode}
@@ -452,6 +452,50 @@ export async function surfaces(plan,advance,maxSize=320){
           bool nursery=px.x>800. && px.y>1671.;
           bool kitchen=px.x<499.&&px.y>803.&&px.y<1276.;
           vec4 field=vec4(1.);
+          // Real-world repeats, independent of imported and generated UVs.
+          if(bedroom||nursery){
+            vec2 face=abs(n.y)>.65?P.xz:vec2(abs(n.x)>.65?P.z:P.x,h);
+            #ifdef LIME_FINISH
+              float plaster=texture2D(albedo,face*.63).r-.843;
+              float relief=texture2D(albedo,face*2.25).g-.827;
+              surface*=1.+1.65*plaster+.85*relief;
+            #elif defined(OAK_FINISH) || defined(BONE_FINISH) || defined(WALNUT_FINISH)
+              vec2 uv=face.yx*vec2(.43,1.32);
+              float wood=texture2D(veneerMap,uv).g-.494;
+              #ifdef BONE_FINISH
+                surface*=1.+wood*.66;
+              #else
+                surface*=1.+wood*1.15;
+              #endif
+            #elif defined(FLOOR_FINISH)
+              vec2 plank=P.xz*vec2(5.8,.63);
+              plank.y+=fract(floor(plank.x)*.618);
+              vec2 edge=abs(fract(plank)-.5);
+              vec2 seam=smoothstep(vec2(.493,.499)-fwidth(plank)*.5,vec2(.5)+fwidth(plank),edge);
+              surface*=1.-.24*max(seam.x,seam.y)+.52*(grain-.52);
+            #elif defined(RUG_FINISH)
+              float fibre=texture2D(linenMap,P.xz*1.48).r-.569;
+              vec2 r=abs(px-vec2(957.,881.));
+              float dist=bedroom?min(107.-r.x,126.-r.y):67.32-length(px-vec2(918.,1830.));
+              float border=band(dist-5.,.7,.24)+band(dist-8.2,.22,.22);
+              float weave=cos(244.*(P.x+P.z))*(1.-smoothstep(.002,.012,fwidth(P.x+P.z)));
+              surface*=(1.+1.95*fibre+.029*weave)*mix(vec3(1.),bedroom?vec3(.47,.61,.60):vec3(.82,.59,.48),border*.72);
+            #elif defined(ROSE_FINISH) || defined(CREAM_FINISH) || defined(SAGE_FINISH) || defined(SAND_FINISH) || defined(CARAMEL_FINISH) || defined(CURTAIN_FINISH)
+              vec2 weave=vec2(P.x+.67*P.z,h+.51*P.z-.37*P.x);
+              float thread=texture2D(linenMap,weave*1.73).r-.569;
+              float nap=texture2D(linenMap,weave*.66).g-.671;
+              surface*=1.+thread*1.46+nap*.74;
+              #ifdef SAGE_FINISH
+                if(nursery&&px.x>1083.&&px.y>1749.&&px.y<1924.){
+                  vec2 q=vec2(P.z,h)*vec2(5.4,5.);
+                  q.x+=.5*mod(floor(q.y),2.);
+                  vec2 r=abs(fract(q)-.5);
+                  float star=1.-smoothstep(.044,.059,r.x+r.y+13.*r.x*r.y);
+                  surface=mix(surface,vec3(.97,.87,.67),star*.63);
+                }
+              #endif
+            #endif
+          }
           if(bedroom||nursery||kitchen){
             field=probeRoom(P,n,bedroom?0:nursery?1:2);
             float key=field.r*(.15+.85*incidence);

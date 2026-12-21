@@ -1,3 +1,4 @@
+import {cushion,teddy} from './textiles.js?v=20261221-r7';
 import * as T from 'three';
 import {kit,V} from './passage.js?v=rooms1';
 
@@ -12,7 +13,7 @@ export function furnishPlan(plan){
   for(const i of [3,4])Object.assign(plan.lights[i],{x:1074,y:1791,z:i===3?1.01:2.16});
 }
 function refit(root){
-  // Keep the draped duvet, pillows and seams of the former west bed together.
+  // Keep the draped duvet, mattress and throw of the former west bed together.
   // Transfer them to the top bunk, replacing the old base, headboards and prints.
   for(const o of [...root.children]){
     const {finish:k,action:g,custom,salon}=o.userData;
@@ -37,6 +38,10 @@ function refit(root){
       const y=1174+30*(p.getZ(a)+p.getZ(b)+p.getZ(c));
       // The duvet lip reaches 1923.4. The closest chair begins at 1927.
       if(y>1700&&y<1925.5&&x>810){
+        // Remove the two pairs of upright pillows and their piping, keeping
+        // the mattress (top at 470 mm) and the folded runner at the foot.
+        if(y>1754&&y<1790&&(k==='sand'||k==='welt'||k==='cream'&&
+          Math.abs(x-(x<937?854:1044))<31&&(p.getY(a)+p.getY(b)+p.getY(c))/3>.47001))continue;
         if(['canvas','brass','rug','ceramic'].includes(k)||k==='ink'&&(x<950||y<1754)||y<1754&&['sage','rose','oak'].includes(k))continue;
         if(x<937){
           if(k==='oak'||k==='ink')continue;
@@ -116,7 +121,12 @@ function workshop(root){
   return {part,box,line,rod,ball,ring,plant,finish};
 }
 
-function nursery({box,rod,ball,line,part,ring}){
+function nursery(builder){
+  const {box,rod,ball,line,part,ring}=builder;
+  for(const [base,k,i] of [[.47,'rose',2],[1.615,'sage',5]]){
+    cushion(builder,'cream','sand',1044,1764,base,.714,.434,.178,.26,.015,.037,i);
+    cushion(builder,k,'cream',1043,1781,base,.523,.298,.158,.33,.044,-.072,i+1);
+  }
   // Two reading niches, an open ladder bay and a rounded oak rail.
   box('sage',1085.6,1836,.02,2.6,179,2.57);
   for(const y of [1749,1925]){
@@ -173,16 +183,9 @@ function nursery({box,rod,ball,line,part,ring}){
     rod('oak',849.9,y,.276,.028,.018,'x');
   }
   box('cream',833.7,1833,.385,34,152,.108,.044);
-  for(const [y,k] of [[1788,'rose'],[1817,'caramel'],[1887,'sage']]){
-    const cushion=new T.BoxGeometry(.14,.316,.344,6,8,8);
-    const v=cushion.attributes.position;
-    for(let i=0;i<v.count;i++){
-      const x=v.getX(i),h=v.getY(i),t=v.getZ(i);
-      v.setXYZ(i,x*(1.35-.54*Math.pow(h/.158,2)-.57*Math.pow(t/.172,2)),h,t);
-    }
-    cushion.computeVertexNormals();
-    part(k,cushion.rotateZ(.22).rotateX(.13*Math.cos(y)),828,y,.66);
-  }
+  cushion(builder,'rose','cream',829,1784,.493,.357,.354,.176,.205,1.54,-.12,4);
+  cushion(builder,'cream','clay',835,1813,.493,.365,.303,.164,.32,1.79,.17,7);
+  cushion(builder,'sage','cream',831,1891,.493,.407,.376,.192,.24,1.37,-.16,9);
   // Round woven mat and soft bear, stacking rings on a little play table.
   rod('rug',918,1830,.011,.748,.019);
   for(const r of [.61,.645,.71])ring(r===.645?'rose':'sand',918,1830,.021,r,.006,'y');
@@ -196,15 +199,7 @@ function nursery({box,rod,ball,line,part,ring}){
   for(let j=0;j<5;j++)ring(['sage','clay','sand','moss','rose'][j],879,1875,.402+j*.042,.085-j*.012,.021,'y');
   ball('oak',879,1875,.623,.03,.03,.03);
   for(const [a,b,k] of [[890,1866,'rose'],[867,1870,'sage'],[890,1878,'caramel']])box(k,a,b,.381,6.7,6.7,.074,.009);
-  ball('caramel',834,1857,.629,.105,.119,.144);
-  ball('caramel',834,1857,.821,.12,.131,.111);
-  ball('sand',843,1857,.79,.042,.07,.046);
-  ball('ink',846.6,1857,.806,.01,.02,.012);
-  for(const s of [-1,1]){
-    ball('caramel',833,1857+s*9,.903,.044,.051,.05);
-    ball('ink',843.8,1857+s*4.6,.846,.009,.009,.012);
-    ball('caramel',842,1857+s*8,.546,.083,.052,.054);
-  }
+  teddy(builder,831,1853,.493);
 }
 function coffee({box,rod,ring,plant,ball}){
   // The last 57 plan units beside the sink. Leave room for door1 and its pull.
