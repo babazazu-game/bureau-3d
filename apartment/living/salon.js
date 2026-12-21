@@ -125,7 +125,7 @@ export async function prepareSalon(){
     const emit=d.emit||[0,0,0,0];
     m.customProgramCacheKey=()=>[finish,!!irradiance,fabric,finish==='stone',finish==='floor',local,!!d.emit].join('/');
     m.onBeforeCompile=s=>{
-      Object.assign(s.uniforms,{sw:switches,sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
+      Object.assign(s.uniforms,{roomFilm:common.film,sw:switches,sunMatrix:common.sunMatrix,sunVector:common.sunVector,sunDepth:common.sunDepth,roomWarm:{value:warm},roomReading:{value:reading},roomDay:common.day,roomLight:common.light,
         roomOpen:common.openings,roomPower:power,readingOn:common.salonLamp,
         roomEmit:{value:new T.Vector3(...emit.slice(0,3)).multiplyScalar(emit[3])}});
       s.vertexShader='varying vec3 salonP;\n'+s.vertexShader.replace('#include <project_vertex>',
@@ -137,7 +137,7 @@ export async function prepareSalon(){
         uniform vec3 sunVector;
         uniform sampler2D roomWarm,roomReading;
         ${uniformCode}
-        uniform float roomDay,roomPower,readingOn;
+        uniform float roomFilm,roomDay,roomPower,readingOn;
         float localWarm(vec3 pos){
           vec2 q=pos.xz*90.+vec2(500.,1174.);
           // Split the baked warm map by smooth influence around each emitter.
@@ -289,6 +289,7 @@ export async function prepareSalon(){
             radiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness)*(.035+.28*roomLight+.67*roomDay*roomOpen.x);
           #endif
         `)
+        .replace('#include <colorspace_fragment>', 'if(roomFilm<-.5)gl_FragColor=sRGBTransferOETF(gl_FragColor);')
         .replace('#include <opaque_fragment>',`
           outgoingLight+=roomEmit*${local?'roomPower':finish==='led'?'sourcePower(salonP)':'roomLight'};
           ${fabric?'outgoingLight+=diffuseColor.rgb*indirect*.26*pow(max(0.,1.-abs(dot(normal,geometryViewDir))),3.);':''}

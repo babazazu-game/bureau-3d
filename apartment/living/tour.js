@@ -1,16 +1,16 @@
-import {addTowels} from './towels.js?v=20261221-r1';
-import {furnishPlan,installRooms} from './rooms.js?v=20261221-r1';
+import {addTowels} from './towels.js?v=20261221-r2';
+import {furnishPlan,installRooms} from './rooms.js?v=20261221-r2';
 import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
 import {installPassage} from './passage.js?v=rooms1';
 import {installBedroom} from './bedroom.js?v=rooms1';
 import {installKitchen} from './kitchen.js?v=rooms1';
 import {entry} from './entry.js?v=rooms1';
-import {makeGrade} from './grade.js?v=atelier10';
+import {makeGrade} from './grade.js?v=20261221-r2';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=rooms1';
+import {prepareSalon,insertSalon} from './salon.js?v=20261221-r2';
 import {surfaces} from './finish.js?v=rooms1';
 
 const $=id=>document.getElementById(id);
@@ -97,6 +97,7 @@ function currentRoom(){
   return rooms.find(room=>at(x,y,room[5]))||rooms[4];
 }
 let fitHeight=1,fitWidth=1,shiftY=0;
+let bufferDirty=true;
 function resize(){
   camera.aspect=innerWidth/innerHeight;
   const narrow=camera.aspect<.8;
@@ -116,8 +117,15 @@ function resize(){
     shiftY=(below-above)/(2*innerHeight);
   }
   applyZoom();
-  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio,inSalon?1.35:1),levels[profile],Math.sqrt(3000000/(innerWidth*innerHeight))));
-  renderer.setSize(innerWidth,innerHeight,false);
+  bufferDirty=true;
+}
+function fitBuffer(){
+  bufferDirty=false;
+  const inSalon=!overhead&&currentRoom()===rooms[0];
+  const scale=Math.min(Math.max(devicePixelRatio,inSalon?1.35:1),levels[profile],Math.sqrt(3000000/(innerWidth*innerHeight)));
+  // Changing the canvas size clears the image. Only resize inside a draw.
+  if(canvas.width!==Math.floor(innerWidth*scale)||canvas.height!==Math.floor(innerHeight*scale)||renderer.getPixelRatio()!==scale)
+    renderer.setDrawingBufferSize(innerWidth,innerHeight,scale);
   if(gtao){
     const size=renderer.getDrawingBufferSize(shared.viewport.value);
     const maxPixels=[145000,320000,640000][profile];
@@ -745,6 +753,7 @@ function reflectRoom(moved){
   shared.reflected.value=reflection.texture;
 }
 function draw(){
+  if(bufferDirty)fitBuffer();
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
   const moved=shadowsDirty||!shadowCamera.equals(camera.matrixWorld);
@@ -761,8 +770,8 @@ function draw(){
     }
   }
   reflectRoom(moved);
-  if(!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom())&&profile>0)film(scene,camera);
-  else renderer.render(scene,camera);
+  const graded=!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom());
+  film(scene,camera,graded,profile===0);
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
   return moved;
@@ -770,7 +779,7 @@ function draw(){
 const moveCodes=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 function frame(now){
   queued=false;
-  const elapsed=(now-lastFrame)/1000;
+  const elapsed=Math.max(0,(now-lastFrame)/1000);
   lastFrame=now;
   const active=continuing||elapsed<.15;
   const dt=active?Math.min(.05,elapsed):1/60;
@@ -789,7 +798,7 @@ function frame(now){
       windowTime+=elapsed;
       frames++;
     }
-    if(windowTime>2){
+    if(windowTime>2||(profile>0&&frames>=5&&windowTime>frames*.055)){
       const fps=frames/windowTime;
       good=fps>54?good+1:0;
       if(fps<29&&profile>0){profile--;resize();}
@@ -849,12 +858,12 @@ function captureSun(){
   }
 }
 async function run(){
-  renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+  renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
   renderer.setClearColor(0xc0b5a9);
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json?v=20261221-r1');
+  const response=await fetch('plan.json?v=20261221-r2');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
@@ -865,7 +874,7 @@ async function run(){
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
   const [gltf,colors,salon]=await Promise.all([
-    new GLTFLoader().loadAsync('arena.glb?v=20261221-r1'),
+    new GLTFLoader().loadAsync('arena.glb?v=20261221-r2'),
     surfaces(plan,advance,maxSize),prepareSalon()
   ]);
   model=gltf.scene;
@@ -924,7 +933,22 @@ async function run(){
   curtainPairs=[0,2,4].map(i=>plan.curtains.slice(i,i+2));
   plan.lights.forEach((l,i)=>lamp(i,true));
   animate(1);orient();advance();
+  $('stage').textContent='Готовим освещение';
+  await new Promise(resolve=>requestAnimationFrame(resolve));
   draw();
+  // WebGL commands are asynchronous. Let the GPU finish before accepting input.
+  if(!context.isContextLost()){
+    const fence=context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(fence){
+      context.flush();
+      try{
+        while(!context.isContextLost()&&context.clientWaitSync(fence,0,0)===context.TIMEOUT_EXPIRED)
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+      }finally{context.deleteSync(fence);}
+    }
+  }
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  if(bufferDirty||paintDirty||shadowsDirty)draw();
   $('boot').hidden=true;
   ready=true;
   wake();

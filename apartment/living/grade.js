@@ -58,11 +58,11 @@ export function makeGrade(renderer,common){
  const ao1=new T.WebGLRenderTarget(2,2,{depthBuffer:false});
  const ao2=ao1.clone();
  const material=new T.ShaderMaterial({depthTest:false,depthWrite:false,
-  uniforms:{tAO:{value:ao1.texture},tColor:{value:rt.texture},inSalon:{value:0},day:common.day,uRes:{value:size},lamp:common.light},
+  uniforms:{mode:{value:2},tAO:{value:ao1.texture},tColor:{value:rt.texture},inSalon:{value:0},day:common.day,uRes:{value:size},lamp:common.light},
   vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`varying vec2 vUv;
    uniform sampler2D tColor,tAO;
-   uniform float inSalon;
+   uniform float inSalon,mode;
    uniform vec2 uRes;
    uniform float day,lamp;
    float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -91,9 +91,10 @@ vec3 tonemap(vec3 c, float P){
    }
    void main(){
     vec3 c=texture2D(tColor,vUv).rgb;
-    float ao=texture2D(tAO,vUv).r;
+    if(mode<.5){gl_FragColor=vec4(c,1.);return;}
+    float ao=mode>1.5?texture2D(tAO,vUv).r:1.;
     c*=mix(1.,ao,mix(.78,.44,inSalon)*(1.-smoothstep(.55,.93,luma(c))));
-    vec3 bloom=glow(2.5)*.18+glow(4.)*.35+glow(5.8)*.32+glow(7.)*.15;
+    vec3 bloom=mode>1.5?glow(2.5)*.18+glow(4.)*.35+glow(5.8)*.32+glow(7.)*.15:vec3(0.);
     c=c*(1.-.09*smoothstep(.45,.9,luma(c)))+.24*bloom;
     vec2 q=vUv-.5;
     c*=1.-.31*smoothstep(.044,.56,dot(q,q));
@@ -114,12 +115,21 @@ vec3 tonemap(vec3 c, float P){
  const blur=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:material.vertexShader,fragmentShader:AOBLUR_FS,
    uniforms:{tAO:{value:null},uDir:{value:new T.Vector2()}}});
  function pass(m,dst){mesh.material=m;renderer.setRenderTarget(dst);renderer.render(scene,camera);}
- return (world,eye)=>{
+ return (world,eye,graded=true,fast=false)=>{
+   // Keep the same render target color space for every room and quality.
+   // A direct switch to the canvas recompiles all visible world shaders.
+   const full=graded&&!fast;
+   material.uniforms.mode.value=full?2:graded?1:0;
+   const samples=fast?0:4;
+   if(rt.samples!==samples||rt.texture.generateMipmaps!==full){rt.dispose();rt.samples=samples;}
+   rt.texture.generateMipmaps=full;
+   rt.texture.minFilter=full?T.LinearMipMapLinearFilter:T.LinearFilter;
    const {x,z}=eye.position;
    material.uniforms.inSalon.value=Number(x>.04&&x<3.57&&z<0&&z>-5.65);
    renderer.getDrawingBufferSize(size);rt.setSize(size.x,size.y);
-   renderer.setRenderTarget(rt);common.film.value=1;
+   renderer.setRenderTarget(rt);common.film.value=graded?1:-1;
    try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null);common.film.value=0;}
+   if(!full){pass(material,null);return;}
    const k=Math.min(.75,Math.sqrt(610000/(size.x*size.y)));
    const w=Math.max(1,Math.floor(size.x*k)),h=Math.max(1,Math.floor(size.y*k));
    ao1.setSize(w,h);ao2.setSize(w,h);
