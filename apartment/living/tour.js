@@ -2,16 +2,16 @@ import {addTowels} from './towels.js?v=20261221-r2';
 import {furnishPlan,installRooms} from './rooms.js?v=20261221-r2';
 import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
 import {installPassage} from './passage.js?v=rooms1';
-import {installBedroom} from './bedroom.js?v=rooms1';
+import {installBedroom} from './bedroom.js?v=20261221-r3';
 import {installKitchen} from './kitchen.js?v=rooms1';
 import {entry} from './entry.js?v=rooms1';
-import {makeGrade} from './grade.js?v=20261221-r2';
+import {makeGrade} from './grade.js?v=20261221-r3';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
 import {prepareSalon,insertSalon} from './salon.js?v=20261221-r2';
-import {surfaces} from './finish.js?v=rooms1';
+import {surfaces} from './finish.js?v=20261221-r3';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -121,8 +121,11 @@ function resize(){
 }
 function fitBuffer(){
   bufferDirty=false;
-  const inSalon=!overhead&&currentRoom()===rooms[0];
-  const scale=Math.min(Math.max(devicePixelRatio,inSalon?1.35:1),levels[profile],Math.sqrt(3000000/(innerWidth*innerHeight)));
+  // Desktop quality is independent of transient FPS and pointer cadence.
+  const pixels=innerWidth*innerHeight;
+  const scale=coarse.matches
+    ?Math.min(Math.max(devicePixelRatio,1),levels[profile],Math.sqrt(3000000/pixels))
+    :Math.min(Math.max(devicePixelRatio,1.30),2,Math.sqrt(Math.max(4000000,Math.min(pixels,8294400))/pixels));
   // Changing the canvas size clears the image. Only resize inside a draw.
   if(canvas.width!==Math.floor(innerWidth*scale)||canvas.height!==Math.floor(innerHeight*scale)||renderer.getPixelRatio()!==scale)
     renderer.setDrawingBufferSize(innerWidth,innerHeight,scale);
@@ -680,77 +683,95 @@ function renderShadows(pass){
   filter.uniforms.tDiffuse.value=pass.pdRenderTarget.texture;
   pass.renderPass(renderer,filter,pass.gtaoRenderTarget,0xffffff,1);
 }
-// Off-axis view through a mirror-sized near plane. Render at most the
-// current room's panel. A fixed camera does not need a second scene draw.
+// Test each panel against the camera and actual openings. Several panels can
+// be visible together. Keep their off-axis views independent across thresholds.
 const mirrorCamera=new T.PerspectiveCamera();
 const mirrorFrustum=new T.Frustum(),clipMatrix=new T.Matrix4();
-const eyeOffset=new T.Vector3();
-let panels,reflection,lastPanel,lastLight;
+const eyeOffset=new T.Vector3(),sightRay=new T.Ray(),hitPoint=new T.Vector3(),aim=new T.Vector3();
+let panels;
 function setupPanels(){
-  panels=new Map();
-  // Coordinates are the visible faces of the reflective panels in arena.py.
-  for(const [room,x,y,h,w,height,side] of [
-    [0,802.85,890,1.32,132,.80,true],
-    [4,540,1419.25,1.635,78,1.47,false],
-    [6,797.45,1384,1.165,62,2.01,true],
-    [7,1081.6,1512,1.615,67,1.03,true],
-    [8,1081.6,1220,1.615,41,1.03,true]
+  panels=[];
+  // Slot -1 is the hall mirror used by passage.js. Other faces are on X walls.
+  for(const [slot,x,y,h,w,height] of [
+    [0,802.85,890,1.32,132,.82],[-1,540,1419.25,1.635,78,1.47],
+    [1,797.45,1384,1.165,62,2.01],[2,1081.6,1512,1.615,67,1.03],[3,1081.6,1220,1.615,41,1.03]
   ]){
-    const p=toWorld(x,y,h),width=w/plan.scale;
+    const side=slot!==-1,p=toWorld(x,y,h),width=w/plan.scale;
     const right=side?new T.Vector3(0,0,-1):new T.Vector3(1,0,0);
     const normal=side?new T.Vector3(-1,0,0):new T.Vector3(0,0,-1);
-    const size=new T.Vector3(side?.03:width,height,side?width:.03);
-    const bounds=new T.Box3().setFromCenterAndSize(p,size);
-    panels.set(rooms[room],{p,right,normal,width,height,bounds,side});
+    const bounds=new T.Box3().setFromCenterAndSize(p,new T.Vector3(side?.03:width,height,side?width:.03));
+    panels.push({slot,p,right,normal,width,height,bounds,side});
   }
+  shared.panelCenter.value.copy(panels[1].p);
 }
-function reflectRoom(moved){
-  // The dressing mirror is visible from the entry hall as well.
-  const inDoorway=player[0]>575&&player[0]<664&&player[1]>1310&&player[1]<1410&&camera.getWorldDirection(eyeOffset).x>.42;
-  const panel=!overhead&&panels.get(inDoorway?rooms[6]:currentRoom());
+let sightWalls;
+function throughOpening(panel){
+  // Test both edges and interior points to pick up a partial view through a door.
+  if(!sightWalls)sightWalls=plan.walls.map(([l,t,r,b])=>new T.Box3(toWorld(l,t,-1),toWorld(r,b,4)));
+  sightRay.origin.copy(camera.position);
+  for(const offset of [0,-.495,.495,-.25,.25,-.375,.375]){
+    aim.copy(panel.p).addScaledVector(panel.right,offset*panel.width);
+    sightRay.direction.subVectors(aim,camera.position);
+    const len=sightRay.direction.length();
+    sightRay.direction.normalize();
+    if(sightWalls.some(box=>sightRay.intersectBox(box,hitPoint)&&hitPoint.distanceTo(camera.position)<len-.015))continue;
+    const dx=aim.x-camera.position.x,dz=aim.z-camera.position.z;
+    const blocked=plan.doors.some(d=>{
+      const [u,v]=doorEdge(d,d.value),den=dx*v-dz*u;
+      if(Math.abs(den)<1e-6)return false;
+      const a=(d.x-player[0])/plan.scale,b=(d.y-player[1])/plan.scale;
+      const t=(a*v-b*u)/den,s=(a*dz-b*dx)*plan.scale/den;
+      return t>0&&t<1&&s>=0&&s<=1;
+    });
+    if(!blocked)return true;
+  }
+  return false;
+}
+function reflectRoom(){
   shared.reflected.value=null;
   shared.panelSize.value.set(0,0);
-  const screen=panel===panels.get(rooms[0]);
-  if(!panel||(screen&&(shared.television.value||profile===0))){lastPanel=null;return;}
-  const {p,right,normal,width,height,bounds,side}=panel;
+  shared.sideMaps.value.fill(null);
+  for(const v of shared.sidePanels.value)v.set(0,0,0,0);
+  if(overhead)return;
   mirrorFrustum.setFromProjectionMatrix(clipMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-  eyeOffset.subVectors(camera.position,p);
-  const distance=eyeOffset.dot(normal);
-  if(distance<.06||!mirrorFrustum.intersectsBox(bounds)){lastPanel=null;return;}
-  const lightKey=[...switches.value,shared.light.value,Math.round(shared.day.value*40),...shared.bulbs.value,
-    shared.television.value].join('/');
-  if(!reflection)reflection=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
-  if(moved||panel!==lastPanel||lastLight!==lightKey){
-    const resolution=screen?144:[224,352,512][profile];
-    reflection.setSize(Math.round(resolution*width/height),resolution);
-    mirrorCamera.position.copy(camera.position).addScaledVector(normal,-2*distance);
-    mirrorCamera.rotation.set(0,side?Math.PI/2:0,0);
-    const u=-eyeOffset.dot(right),v=-eyeOffset.y;
-    mirrorCamera.near=distance+.002;
-    mirrorCamera.far=25;
-    mirrorCamera.projectionMatrix.makePerspective(u-width/2,u+width/2,v+height/2,v-height/2,
-      mirrorCamera.near,mirrorCamera.far);
-    mirrorCamera.projectionMatrixInverse.copy(mirrorCamera.projectionMatrix).invert();
-    mirrorCamera.updateMatrixWorld();
-    // The screen-space shadow texture and measurement dots belong to the main eye.
-    const viewport=shared.viewport.value;
-    const sx=viewport.x,sy=viewport.y;
-    try{
-      viewport.set(0,0);
-      marks.visible=false;
-      renderer.setRenderTarget(reflection);
+  const visible=panels.filter(a=>mirrorFrustum.intersectsBox(a.bounds)&&
+    eyeOffset.subVectors(camera.position,a.p).dot(a.normal)>.06&&throughOpening(a));
+  // No recursive mirror sampling or framebuffer feedback during auxiliary passes.
+  const viewport=shared.viewport.value,sx=viewport.x,sy=viewport.y;
+  const low=coarse.matches&&profile===0;
+  try{
+    viewport.set(0,0);marks.visible=false;
+    for(const a of visible){
+      const {slot,p,right,normal,width,height,side}=a;
+      const res=slot===0?(low?144:coarse.matches?224:352):(low?320:coarse.matches?448:768);
+      if(!a.rt)a.rt=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
+      a.rt.setSize(Math.round(res*width/height),res);
+      eyeOffset.subVectors(camera.position,p);
+      // A slightly wider view in the mirrors, keeping the centre ray anchored.
+      const factor=slot===0?1:.90;
+      const distance=eyeOffset.dot(normal)*factor;
+      mirrorCamera.position.copy(p).addScaledVector(eyeOffset,factor).addScaledVector(normal,-2*distance);
+      mirrorCamera.rotation.set(0,side?Math.PI/2:0,0);
+      const u=-eyeOffset.dot(right)*factor,v=-eyeOffset.y*factor;
+      mirrorCamera.near=distance+.002;
+      mirrorCamera.far=25;
+      mirrorCamera.projectionMatrix.makePerspective(u-width/2,u+width/2,v+height/2,v-height/2,mirrorCamera.near,mirrorCamera.far);
+      mirrorCamera.projectionMatrixInverse.copy(mirrorCamera.projectionMatrix).invert();
+      mirrorCamera.updateMatrixWorld();
+      renderer.setRenderTarget(a.rt);
       renderer.render(scene,mirrorCamera);
-    }finally{
-      renderer.setRenderTarget(null);
-      marks.visible=true;
-      viewport.set(sx,sy);
     }
-    lastPanel=panel;lastLight=lightKey;
+  }finally{
+    renderer.setRenderTarget(null);marks.visible=true;viewport.set(sx,sy);
   }
-  shared.panelCenter.value.copy(p);
-  shared.panelRight.value.copy(right);
-  shared.panelSize.value.set(width,height);
-  shared.reflected.value=reflection.texture;
+  for(const {slot,p,width,height,rt} of visible){
+    if(slot===-1){
+      shared.reflected.value=rt.texture;shared.panelSize.value.set(width,height);
+    }else{
+      shared.sideMaps.value[slot]=rt.texture;
+      shared.sidePanels.value[slot].set(p.z,p.y,width,height);
+    }
+  }
 }
 function draw(){
   if(bufferDirty)fitBuffer();
@@ -769,9 +790,9 @@ function draw(){
       marks.visible=true;
     }
   }
-  reflectRoom(moved);
+  reflectRoom();
   const graded=!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom());
-  film(scene,camera,graded,profile===0);
+  film(scene,camera,graded,coarse.matches&&profile===0,!overhead&&currentRoom()===rooms[2]);
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
   return moved;
@@ -794,11 +815,11 @@ function frame(now){
       $('use').hidden=!viewTarget||measuring;
     }
     const moved=draw();
-    if(moved&&active&&elapsed>0&&elapsed<1){
+    if(coarse.matches&&moved&&active&&elapsed>0&&elapsed<.25){
       windowTime+=elapsed;
       frames++;
     }
-    if(windowTime>2||(profile>0&&frames>=5&&windowTime>frames*.055)){
+    if(coarse.matches&&frames>=12&&windowTime>1.25){
       const fps=frames/windowTime;
       good=fps>54?good+1:0;
       if(fps<29&&profile>0){profile--;resize();}
@@ -954,7 +975,6 @@ async function run(){
   wake();
   colors.loadStone().then(changed=>{
     if(changed){
-      lastPanel=null;
       repaint();
     }
   });

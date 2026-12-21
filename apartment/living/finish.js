@@ -121,7 +121,7 @@ export async function surfaces(plan,advance,maxSize=320){
     wetDoors:{value:new T.Vector2()},
     dynamicEdges:{value:[...plan.doors,...plan.curtains].map(()=>new T.Vector4())},
     reflected:{value:null},panelCenter:{value:new T.Vector3()},
-    panelSize:{value:new T.Vector2()},panelRight:{value:new T.Vector3()},
+    panelSize:{value:new T.Vector2()},sideMaps:{value:Array(4).fill(null)},sidePanels:{value:Array.from({length:4},()=>new T.Vector4())},
     sw:switches,floorMask:{value:null},occlusion:{value:null},viewport:{value:new T.Vector2()},day:{value:1},light:{value:1},bulbs:{value:plan.lights.map(()=>1)},
     positions:{value:plan.lights.map(l=>new T.Vector3((l.x-500)/plan.scale,l.z,(l.y-1174)/plan.scale))},
     opened:{value:1}, // Compatibility with cached tour.js from the first release.
@@ -170,9 +170,8 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
         #endif
         #if defined(MIRROR_FINISH) || defined(TV_FINISH)
-          uniform sampler2D reflected;
-          uniform vec3 panelCenter,panelRight;
-          uniform vec2 panelSize;
+          uniform sampler2D sideMaps[4];
+          uniform vec4 sidePanels[4];
         #endif
         uniform float film;
         uniform sampler2D panorama;
@@ -419,6 +418,9 @@ export async function surfaces(plan,advance,maxSize=320){
           #ifdef VENEER_DOOR
             grain=mix(mean,grain,.69);
           #endif
+          #if defined(LIME_FINISH) || defined(CREAM_FINISH) || defined(RUG_FINISH)
+            grain=mix(mean,grain,.77);
+          #endif
           vec3 surface=tint*max(.25,1.+(grain-mean)*strength*2.1);
           #ifdef STONE_FINISH
             // A filled, honed cut. Darker mineral bands are slightly warmer.
@@ -475,7 +477,23 @@ export async function surfaces(plan,advance,maxSize=320){
             px.x>810.?.25*(sw[50]+sw[54]+sw[55])+.03125*(sw[56]+sw[57]+sw[58]+sw[59]+sw[60]+sw[61]+sw[62]+sw[63]):
             .2*(sw[8]+sw[49]+sw[51]+sw[52]+sw[53]);
           float baseLight=roomFill;
-          if(bedroom)baseLight=.40*sw[71]+.21*(bulbs[1]+bulbs[2])+.045*(sw[74]+sw[75]+sw[76]+sw[77]);
+          if(bedroom){
+            // Daylight has a direction even out of direct sun. At night the
+            // pendant pools and the ceiling source take over from the window.
+            baseLight=.24*sw[71]+.13*(bulbs[1]+bulbs[2])+.032*(sw[74]+sw[75]+sw[76]+sw[77]);
+            vec3 ceiling=vec3((988.-px.x)/scale,2.75-h,(910.-px.y)/scale);
+            float key=max(0.,dot(n,normalize(ceiling)));
+            float windowSide=day*(.15+.85*opened);
+            lit*=mix(.90,.855,day)*(.88+.12*max(n.y,0.));
+            lit+=vec3(.82,.921,1.)*windowSide*(.048+.234*incidence)*(.32+.68*window);
+            lit+=sw[71]*vec3(1.,.861,.691)*(.048+.47*key)*(1.-.68*day)/(1.+.24*dot(ceiling,ceiling));
+            // Warm bounce around the reading lights and behind the brass disk.
+            float bedsideY=px.y<880.?780.:980.;
+            float lamp=px.y<880.?bulbs[1]:bulbs[2];
+            float spread=length(vec2((px.y-bedsideY)/49.,(h-1.37)/.65));
+            lit+=lamp*vec3(1.,.66,.343)*(.38-.19*day)*exp(-1.13*spread*spread-.044*abs(px.x-829.));
+            lit+=sw[74]*vec3(1.,.70,.43)*.19*exp(-abs(h-1.37)*3.6-abs(px.x-835.)*.073)*band(px.y-880.,51.,17.);
+          }
           if(bedroom){
             lit+=warm*(sw[75]*.57*exp(-.044*abs(px.x-1058.))*band(px.y-1018.,44.,17.)*(1.-smoothstep(.45,.68,h))
               +sw[76]*.35*exp(-.082*length(px-vec2(1091.,1044.)))
@@ -500,9 +518,9 @@ export async function surfaces(plan,advance,maxSize=320){
               float fall=max(delta.y,0.);
               float radial=dot(delta.xz,delta.xz);
               float poolWeight=exp(-radial/(.024+.54*fall*fall))*smoothstep(.04,.20,fall);
-              float down=i>=5?.49:.66;
-              float wash=(.117+.51*cosine)/(1.+2.8*d);
-              lit+=vec3(1.,.828,.61)*bulbs[i]*(wash+down*poolWeight*cosine/(1.+d*1.32));
+              float down=bedside?.94:i>=5?.49:.66;
+              float wash=(.117+(bedside?.68:.51)*cosine)/(1.+2.8*d);
+              lit+=vec3(1.,.828,.61)*(bedside?1.-.28*day:1.)*bulbs[i]*(wash+down*poolWeight*cosine/(1.+d*1.32));
             }else{
               lit+=warm*bulbs[i]*(.08+.54*cosine)/(1.+d*3.5);
             }
@@ -618,7 +636,33 @@ export async function surfaces(plan,advance,maxSize=320){
             float beam=visible*(1./16.)*day*aperture*incidenceSun;
             lit+=vec3(.59,.495,.372)*beam;
           }
+          if(bedroom){
+            if(h<.045&&n.y>.7){
+              // Footprints follow the 177 x 146 plan-unit plinth and two 40 x 39 nightstands.
+              vec2 bedEdge=abs(px-vec2(925.,880.))-vec2(88.5,73.);
+              float db=length(max(bedEdge,0.));
+              vec2 sideEdge=vec2(abs(px.x-853.)-20.,abs(abs(px.y-880.)-100.)-19.5);
+              float ds=length(max(sideEdge,0.));
+              float proximity=min(db,ds);
+              float penumbra=length(max(abs(px-vec2(923.,892.))-vec2(87.,70.),0.));
+              ao*=(1.-.39*exp(-.31*proximity)-.16*exp(-.069*proximity))*
+                  (1.-.24*day*opened*exp(-.050*penumbra));
+            }
+            if(h>.18&&h<1.13){
+              float pillow=band(px.x-859.,9.,15.)*band(px.y-880.,55.,18.);
+              if(n.x>.64&&px.x<845.)ao*=1.-.32*exp(-max(h-.64,0.)*7.)*band(px.y-880.,52.,22.);
+              ao*=1.-.25*pillow*smoothstep(.25,.70,n.y)*(1.-smoothstep(.46,.57,h));
+              ao*=1.-.23*smoothstep(.18,.29,h)*(1.-smoothstep(.31,.51,h))*band(px.x-944.,68.,10.)*band(px.y-880.,70.,6.);
+            }
+          }
           vec3 col=surface*lit*ao;
+          #if !defined(VIEW_FINISH) && !defined(LED_FINISH) && !defined(GLOW_FINISH)
+            if(bedroom){
+              // Compress high diffuse values before the common highlight rolloff.
+              vec3 bright=max(col-.61,0.);
+              col=min(col,.61)+bright/(1.+1.62*bright);
+            }
+          #endif
           #if defined(SOFA_FINISH) || defined(CURTAIN_FINISH) || defined(RUG_FINISH) || defined(CREAM_FINISH) || defined(MOSS_FINISH) || defined(CARAMEL_FINISH) || defined(THROW_FINISH)
             float fuzz=pow(max(0.,1.-abs(dot(eye,n))),3.);
             col+=lit*.095*fuzz;
@@ -761,10 +805,13 @@ export async function surfaces(plan,advance,maxSize=320){
             col=mix(col*.52,vec3(1.,.91,.72),diode);
           #endif
           #ifdef MIRROR_FINISH
-            vec3 local=P-panelCenter;
-            if(panelSize.x>0. && length(local)<1.13 && abs(dot(n,panelRight))<.3 && abs(n.y)<.3){
-              vec2 uv=.5+vec2(dot(local,panelRight),local.y)/panelSize;
-              col=texture2D(reflected,uv).rgb*vec3(.92,.95,.96)+lit*.045;
+            int slot=px.x<900.?1:(px.y>1400.?2:3);
+            vec4 info=sidePanels[slot];
+            if(info.z>0. && abs(n.x)>.95){
+              vec2 uv=.5+vec2(info.x-P.z,h-info.y)/info.zw;
+              vec3 mirrorColor=slot==1?texture2D(sideMaps[1],uv).rgb:
+                slot==2?texture2D(sideMaps[2],uv).rgb:texture2D(sideMaps[3],uv).rgb;
+              col=mirrorColor*vec3(.94,.96,.97)+lit*.032;
             }else col+=lit*.23*max(0.,eye.x*.46+eye.z*.55+.5);
           #endif
           #if defined(BRASS_FINISH) || defined(METAL_FINISH) || defined(CERAMIC_FINISH) || defined(STONE_FINISH) || defined(TILE_FINISH) || defined(LIME_FINISH)
@@ -878,16 +925,18 @@ export async function surfaces(plan,advance,maxSize=320){
             col+=lit*((wet?0.:.16)*pow(max(0.,dot(gloss,n)),42.)+.05*pow(1.-min(1.,abs(dot(eye,n))),4.));
           #endif
           #ifdef TV_FINISH
-            if(panelSize.x>1. && abs(n.x)>.95){
-              vec3 d=P-panelCenter;
-              vec2 uv=.5+vec2(dot(d,panelRight),d.y)/panelSize;
-              vec3 reflection=texture2D(reflected,uv).rgb;
-              col=.46*col+reflection*(.14+.15*pow(1.-min(abs(n.x*eye.x),1.),3.));
+            vec4 tv=sidePanels[0];
+            vec3 sheen=vec3(0.);
+            if(tv.z>0. && abs(n.x)>.95){
+              vec2 uv=.5+vec2(tv.x-P.z,h-tv.y)/tv.zw;
+              vec3 reflection=texture2D(sideMaps[0],uv).rgb;
+              sheen=reflection*(.205+.205*pow(1.-min(abs(n.x*eye.x),1.),3.));
+              col=.42*col+sheen;
             }else col+=.09*window*day*band(eye.z-.7,.08,.15);
             vec3 picture=mix(vec3(.98,.54,.33),vec3(.24,.33,.49),smoothstep(.85,1.75,h));
             if(h<1.27+.12*sin(P.z*4.)) picture=vec3(.26,.25,.36);
             if(h<1.09+.08*sin(P.z*6.)) picture=vec3(.09,.16,.23);
-            col=mix(col,picture,television);
+            col=mix(col,picture+.32*sheen,television);
           #endif
           #if !defined(GLOW_FINISH) && !defined(LED_FINISH) && !defined(VIEW_FINISH) && !defined(GLASS_FINISH) && !defined(VOILE_FINISH)
             // Sample on the exposed side of the surface. Subtract the

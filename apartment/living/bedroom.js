@@ -128,14 +128,19 @@ function surface(s,m){
         float sun=day*(.145+.855*openings.y)*(.26+.76*fall((y-687.)/226.));
         float local=y<880.?bulbs[1]:bulbs[2];
         float lamp=local*fall((x-853.)/49.)*fall((abs(y-880.)-100.)/46.)*fall((h-1.37)/.79);
-        float halo=exp(-14.*abs(d))*fall((x-830.)/2.);
+        float halo=(.73*exp(-18.*abs(d))+.27*exp(-5.8*abs(d)))*fall((x-830.)/2.);
         float strip=sw[76]*fall((y-1044.)/7.)*fall((x-1091.)/9.)+sw[77]*fall((h-2.67)/.09)*fall((y-1113.)/11.);
         strip+=sw[75]*fall((h-.63)/.07)*fall((x-1058.)/13.)*fall((y-1018.)/45.);
         float fill=.4*sw[71]+.21*(bulbs[1]+bulbs[2])+.045*(sw[74]+sw[75]+sw[76]+sw[77]);
         vec3 warm=vec3(1.,.651,.329);
         vec3 e=vec3(.041,.054,.092)+vec3(.923,.984,1.09)*sun*(.78+.2*n.y-.26*n.z)
-          +warm*(lamp*.64+1.46*halo*sw[74]+.64*strip)+
+          +warm*(lamp*.87+1.72*halo*sw[74]+.64*strip)+
           fill*vec3(.39,.284,.208)*(.95+.19*n.y);
+        vec3 towardWindow=normalize(vec3((957.5-x)/90.,1.73-h,(665.-y)/90.));
+        e*=.89+.12*max(0.,n.y);
+        e+=sun*vec3(.34,.397,.46)*max(dot(n,towardWindow),0.);
+        float behindBed=fall((x-830.)/3.)*exp(-max(h-1.13,0.)*10.)*(1.-smoothstep(71.,80.,abs(y-880.)));
+        e*=1.-.39*behindBed;
         float rim=pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
         float spec=pow(max(0.,dot(r,normalize(vec3(.14,.4,-.91)))),14.);
         vec3 c;
@@ -146,7 +151,12 @@ function surface(s,m){
           c=(id<2.5?vec3(.096,.071,.048):vec3(.88,.524,.203))*polish*(e+.14);
         }else if(id<5.5){
           float glow=id<4.5?local:(y>1100.?sw[77]:x>1080.?sw[76]:sw[75]);
-          c=(glow*vec3(2.9,1.92,.95)+.54*e)*(.62+.38*abs(dot(n,eye)));
+          float roundness=clamp(abs(dot(n,eye)),0.,1.);
+          if(id<4.5){
+            float shade=.70+.29*roundness+.092*n.y;
+            c=mix(e*vec3(.73,.69,.61)*(.66+.28*roundness+.11*n.y),
+                  vec3(1.40,1.03,.635)*shade*shade+vec3(.21,.164,.104)*pow(roundness,7.),glow);
+          }else c=(glow*vec3(2.9,1.92,.95)+.54*e)*(.62+.38*roundness);
         }else if(id<6.5)c=relief(q)*e;
         else if(id<7.5)c=vec3(.11,.17,.061)*e;
         else c=vec3(.82,.748,.617)*e;

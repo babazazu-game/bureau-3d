@@ -19,7 +19,7 @@ void main(){
   vec3 rv = normalize(vec3(cos(n1 * 6.2831853), sin(n1 * 6.2831853), 0.0));
   vec3 T = normalize(rv - N * dot(rv, N)), B = cross(N, T);
   float occ = 0.0, wsum = 0.0;
-  const int NS = 14;
+  const int NS = 20;
   for (int i = 0; i < NS; i++) {
     float fi = (float(i) + n2) / float(NS);
     float a = float(i) * 2.399963 + n1 * 6.2831853;
@@ -45,7 +45,7 @@ void main(){
   vec4 c = texture2D(tAO, vUv); float z = c.y; float s = c.x, w = 1.0;
   for (int i = -3; i <= 3; i++) { if (i == 0) continue;
     vec4 t = texture2D(tAO, vUv + uDir * float(i) * 1.3);
-    float k = exp(-abs(t.y - z) / (0.017 * z + 0.001)) * (1.0 - abs(float(i)) * 0.18);
+    float k = exp(-abs(t.y - z) / (0.023 * z + 0.0035)) * (1.0 - abs(float(i)) * 0.18);
     s += t.x * k; w += k; }
   gl_FragColor = vec4(s / w, z, 0.0, 1.0);
 }`;
@@ -84,7 +84,6 @@ vec3 tonemap(vec3 c, float P){
 }
 
    vec3 srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-   float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
    vec3 glow(float level){
      vec3 h=textureLod(tColor,vUv,level).rgb;
      return h*smoothstep(.36,.85,luma(h));
@@ -93,6 +92,14 @@ vec3 tonemap(vec3 c, float P){
     vec3 c=texture2D(tColor,vUv).rgb;
     if(mode<.5){gl_FragColor=vec4(c,1.);return;}
     float ao=mode>1.5?texture2D(tAO,vUv).r:1.;
+    if(mode>2.5){
+      // The existing bedroom textures are already display-referred. Darken
+      // contacts without applying a second gamma transform or clipping whites.
+      c*=1.-.57*(1.-ao)*(1.-smoothstep(.72,.995,luma(c)));
+      vec3 haze=textureLod(tColor,vUv,4.5).rgb;
+      c+=vec3(1.,.78,.54)*.075*smoothstep(.67,.98,luma(haze))*(1.-c);
+      gl_FragColor=vec4(c,1.);return;
+    }
     c*=mix(1.,ao,mix(.78,.44,inSalon)*(1.-smoothstep(.55,.93,luma(c))));
     vec3 bloom=mode>1.5?glow(2.5)*.18+glow(4.)*.35+glow(5.8)*.32+glow(7.)*.15:vec3(0.);
     c=c*(1.-.09*smoothstep(.45,.9,luma(c)))+.24*bloom;
@@ -105,7 +112,6 @@ vec3 tonemap(vec3 c, float P){
     c=mix(vec3(luma(c)),c,1.045);
     c=tonemap(max(c,vec3(0.)),1.12);
     c=srgb(c)+vec3(.011,.017,.023)*(1.-smoothstep(.014,.18,l));
-    c+=(hash(gl_FragCoord.xy)-.5)*.008*(1.-inSalon);
     gl_FragColor=vec4(c,1.);
    }`});
  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),material);
@@ -115,11 +121,11 @@ vec3 tonemap(vec3 c, float P){
  const blur=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:material.vertexShader,fragmentShader:AOBLUR_FS,
    uniforms:{tAO:{value:null},uDir:{value:new T.Vector2()}}});
  function pass(m,dst){mesh.material=m;renderer.setRenderTarget(dst);renderer.render(scene,camera);}
- return (world,eye,graded=true,fast=false)=>{
+ return (world,eye,graded=true,fast=false,bedroom=false)=>{
    // Keep the same render target color space for every room and quality.
    // A direct switch to the canvas recompiles all visible world shaders.
-   const full=graded&&!fast;
-   material.uniforms.mode.value=full?2:graded?1:0;
+   const full=(graded||bedroom)&&!fast;
+   material.uniforms.mode.value=full?(bedroom?3:2):graded?1:0;
    const samples=fast?0:4;
    if(rt.samples!==samples||rt.texture.generateMipmaps!==full){rt.dispose();rt.samples=samples;}
    rt.texture.generateMipmaps=full;
@@ -130,7 +136,8 @@ vec3 tonemap(vec3 c, float P){
    renderer.setRenderTarget(rt);common.film.value=graded?1:-1;
    try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null);common.film.value=0;}
    if(!full){pass(material,null);return;}
-   const k=Math.min(.75,Math.sqrt(610000/(size.x*size.y)));
+   ao.uniforms.uRadius.value=bedroom?.17:.119;
+   const k=Math.min(.8,Math.sqrt(875000/(size.x*size.y)));
    const w=Math.max(1,Math.floor(size.x*k)),h=Math.max(1,Math.floor(size.y*k));
    ao1.setSize(w,h);ao2.setSize(w,h);
    ao.uniforms.uProj.value=eye.projectionMatrix;ao.uniforms.uProjInv.value=eye.projectionMatrixInverse;
