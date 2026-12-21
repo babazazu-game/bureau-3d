@@ -6,7 +6,7 @@ import {installPassage} from './passage.js?v=rooms1';
 import {installBedroom} from './bedroom.js?v=20261221-r4';
 import {installKitchen} from './kitchen.js?v=20261221-r4';
 import {entry} from './entry.js?v=rooms1';
-import {makeGrade} from './grade.js?v=20261221-r4';
+import {makeGrade} from './grade.js?v=20261221-r5';
 let film;
 import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
@@ -87,8 +87,8 @@ document.addEventListener('visibilitychange',refresh);
 const shadowCamera=new T.Matrix4();
 canvas.addEventListener('webglcontextrestored',refresh);
 const transparent=[];
-let yaw=.073,pitch=-.06,player=[684,1121],profile=1;
-const levels=[.85,1.25,1.75],radius=17;
+let yaw=.073,pitch=-.06,player=[684,1121];
+const radius=17;
 const actionObjects=id=>interactive.get(id)||[];
 const toWorld=(x,y,z=0)=>new T.Vector3((x-500)/plan.scale,z,(y-1174)/plan.scale);
 const at=(x,y,[l,t,r,b])=>x>=l&&x<=r&&y>=t&&y<=b;
@@ -122,17 +122,17 @@ function resize(){
 }
 function fitBuffer(){
   bufferDirty=false;
-  // Desktop quality is independent of transient FPS and pointer cadence.
+  // Keep the same resolution during movement and at rest, including on touch screens.
   const pixels=innerWidth*innerHeight;
   const scale=coarse.matches
-    ?Math.min(Math.max(devicePixelRatio,1),levels[profile],Math.sqrt(3000000/pixels))
+    ?Math.min(Math.max(devicePixelRatio,1),1.25,Math.sqrt(3000000/pixels))
     :Math.min(Math.max(devicePixelRatio,1.30),2,Math.sqrt(Math.max(4000000,Math.min(pixels,8294400))/pixels));
   // Changing the canvas size clears the image. Only resize inside a draw.
   if(canvas.width!==Math.floor(innerWidth*scale)||canvas.height!==Math.floor(innerHeight*scale)||renderer.getPixelRatio()!==scale)
     renderer.setDrawingBufferSize(innerWidth,innerHeight,scale);
   if(gtao){
     const size=renderer.getDrawingBufferSize(shared.viewport.value);
-    const maxPixels=[145000,320000,640000][profile];
+    const maxPixels=320000;
     const factor=Math.min(1,Math.sqrt(maxPixels/(size.x*size.y)));
     shadowsDirty=true;
     gtao.setSize(Math.round(size.x*factor),Math.round(size.y*factor));
@@ -382,17 +382,11 @@ function activate(id){
     repaint();
   }
 }
-let pick,adapter='',smoothMotion=false,settleTimer=0;
-const gfxKey='arena-motion-r4';
+let pick,adapter='';
 function identifyGPU(){
   const gl=renderer.getContext();
   const ext=gl.getExtension('WEBGL_debug_renderer_info');
   adapter=(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER))||'Не указан браузером';
-  smoothMotion=/Intel.*(UHD|Iris|HD Graphics)|SwiftShader/i.test(adapter);
-  try{
-    const saved=localStorage.getItem(gfxKey);
-    if(saved!==null)smoothMotion=saved==='on';
-  }catch{}
 }
 function target(x,y){
   cursor.set(2*x/innerWidth-1,1-2*y/innerHeight);
@@ -622,18 +616,9 @@ $('help').onclick=()=>{
   content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка включает и выключает весь свет. Кнопка с ползунками открывает отдельные выключатели в каждой комнате.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
   const gl=renderer.getContext();
   const info=document.createElement('p');
-  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r4';
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r5';
   info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
-  const label=document.createElement('label'),toggle=document.createElement('input');
-  toggle.type='checkbox';toggle.checked=smoothMotion;
-  label.style.cssText='font-size:14px;cursor:pointer;display:block;margin-top:10px';
-  label.append(toggle,' Облегчать графику только при движении');
-  toggle.onchange=()=>{
-    smoothMotion=toggle.checked;
-    try{localStorage.setItem(gfxKey,smoothMotion?'on':'off')}catch{}
-    refresh();
-  };
-  content.prepend(info,label);
+  content.prepend(info);
 };
 $('close').onclick=()=>modal.close();
 modal.onclick=e=>{if(e.target===modal)modal.close();};
@@ -672,7 +657,7 @@ $('expand').onclick=async()=>{
   else await document.documentElement.requestFullscreen();
 };
 const coarse=matchMedia('(pointer:coarse)');
-let continuing=false,lastFrame=0,windowTime=0,frames=0,good=0;
+let continuing=false,lastFrame=0;
 // Three r170: use the two existing half-float targets as a ping-pong pair.
 // Reject hits across silhouettes and let samples follow a sloping wall.
 function configureShadows(pass){
@@ -777,12 +762,11 @@ function reflectRoom(){
     shared.day.value,shared.television.value,switches.value.join(''),
     ...plan.doors.map(d=>d.value),...plan.curtains.map(c=>c.value)].join('|'):'';
   const viewport=shared.viewport.value,sx=viewport.x,sy=viewport.y;
-  const low=coarse.matches&&profile===0;
   try{
     viewport.set(0,0);marks.visible=false;
     for(const a of visible){
       const {slot,p,right,normal,width,height,side}=a;
-      const res=slot===0?(low?144:coarse.matches?224:352):(low?320:coarse.matches?448:768);
+      const res=slot===0?(coarse.matches?224:352):(coarse.matches?448:768);
       if(a.rt&&a.rt.height===res&&a.pose===key)continue;
       if(!a.rt)a.rt=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
       a.rt.setSize(Math.round(res*width/height),res);
@@ -814,12 +798,12 @@ function reflectRoom(){
     }
   }
 }
-function draw(motion=false){
+function draw(){
   if(bufferDirty)fitBuffer();
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
   const moved=shadowsDirty||!shadowCamera.equals(camera.matrixWorld);
-  if(!moved&&!paintDirty)return false;
+  if(!moved&&!paintDirty)return;
   if(gtao&&moved){
     for(const obj of transparent)obj.visible=false;
     marks.visible=false;
@@ -833,10 +817,9 @@ function draw(motion=false){
   }
   reflectRoom();
   const graded=!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom());
-  film(scene,camera,graded,coarse.matches&&profile===0,!overhead&&[rooms[2],rooms[3]].includes(currentRoom()),motion);
+  film(scene,camera,graded,!overhead&&[rooms[2],rooms[3]].includes(currentRoom()));
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
-  return moved;
 }
 const moveCodes=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 function frame(now){
@@ -855,23 +838,7 @@ function frame(now){
       viewTarget=action(target(innerWidth/2,innerHeight/2));
       $('use').hidden=!viewTarget||measuring;
     }
-    const quick=smoothMotion&&!!(walking||drag?.turned||continuing||shared.day.value!==Number(day));
-    const moved=draw(quick);
-    if(quick){
-      clearTimeout(settleTimer);
-      settleTimer=setTimeout(()=>{if(!modal.open){paintDirty=true;draw(false);}else refresh();},185);
-    }
-    if(coarse.matches&&moved&&active&&elapsed>0&&elapsed<.25){
-      windowTime+=elapsed;
-      frames++;
-    }
-    if(coarse.matches&&frames>=12&&windowTime>1.25){
-      const fps=frames/windowTime;
-      good=fps>54?good+1:0;
-      if(fps<29&&profile>0){profile--;resize();}
-      if(good>=3&&profile<2){profile++;good=0;resize();}
-      windowTime=frames=0;
-    }
+    draw();
     if(walking||shared.day.value!==Number(day)||
        plan.doors.some(d=>d.goal!==d.value)||plan.curtains.some(c=>c.goal!==c.value)){
       continuing=true;

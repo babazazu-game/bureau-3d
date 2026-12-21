@@ -121,25 +121,17 @@ vec3 tonemap(vec3 c, float P){
  const blur=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:material.vertexShader,fragmentShader:AOBLUR_FS,
    uniforms:{tAO:{value:null},uDir:{value:new T.Vector2()}}});
  function pass(m,dst){mesh.material=m;renderer.setRenderTarget(dst);renderer.render(scene,camera);}
- // Keep both buffers alive. Never clear or resize the displayed canvas for motion.
- const moving=new T.WebGLRenderTarget(2,2,{samples:0,generateMipmaps:false});
- return (world,eye,graded=true,fast=false,localShadows=false,motion=false)=>{
-   // Keep the same render target color space for every room and quality.
-   // A direct switch to the canvas recompiles all visible world shaders.
-   const full=(graded||localShadows)&&!fast&&!motion;
-   material.uniforms.mode.value=full?(localShadows?3:2):graded?1:0;
-   const samples=fast?0:4;
-   if(!motion&&(rt.samples!==samples||rt.texture.generateMipmaps!==full)){rt.dispose();rt.samples=samples;}
-   if(!motion)rt.texture.generateMipmaps=full;
-   if(!motion)rt.texture.minFilter=full?T.LinearMipMapLinearFilter:T.LinearFilter;
+ return (world,eye,graded=true,localShadows=false)=>{
+   const full=graded||localShadows;
+   material.uniforms.mode.value=localShadows?3:graded?2:0;
+   if(rt.texture.generateMipmaps!==full)rt.dispose();
+   rt.texture.generateMipmaps=full;
+   rt.texture.minFilter=full?T.LinearMipMapLinearFilter:T.LinearFilter;
    const {x,z}=eye.position;
    material.uniforms.inSalon.value=Number(x>.04&&x<3.57&&z<0&&z>-5.65);
    renderer.getDrawingBufferSize(size);
-   const target=motion?moving:rt;
-   const ratio=motion?Math.min(1,Math.sqrt(900000/(size.x*size.y))):1;
-   target.setSize(Math.max(1,Math.round(size.x*ratio)),Math.max(1,Math.round(size.y*ratio)));
-   material.uniforms.tColor.value=target.texture;
-   renderer.setRenderTarget(target);common.film.value=graded?1:-1;
+   rt.setSize(size.x,size.y);
+   renderer.setRenderTarget(rt);common.film.value=graded?1:-1;
    try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null);common.film.value=0;}
    if(!full){pass(material,null);return;}
    ao.uniforms.uRadius.value=localShadows?.17:.119;
