@@ -126,7 +126,7 @@ function fitBuffer(){
   const pixels=innerWidth*innerHeight;
   const scale=coarse.matches
     ?Math.min(Math.max(devicePixelRatio,1),1.25,Math.sqrt(3000000/pixels))
-    :Math.min(Math.max(devicePixelRatio,1.30),2,Math.sqrt(Math.max(4000000,Math.min(pixels,8294400))/pixels));
+    :Math.min(Math.max(devicePixelRatio,1),2,Math.sqrt(Math.max(4000000,Math.min(pixels,8294400))/pixels));
   // Changing the canvas size clears the image. Only resize inside a draw.
   if(canvas.width!==Math.floor(innerWidth*scale)||canvas.height!==Math.floor(innerHeight*scale)||renderer.getPixelRatio()!==scale)
     renderer.setDrawingBufferSize(innerWidth,innerHeight,scale);
@@ -616,7 +616,7 @@ $('help').onclick=()=>{
   content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка включает и выключает весь свет. Кнопка с ползунками открывает отдельные выключатели в каждой комнате.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
   const gl=renderer.getContext();
   const info=document.createElement('p');
-  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r5';
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r6';
   info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
   content.prepend(info);
 };
