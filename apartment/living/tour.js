@@ -1,10 +1,14 @@
+import {installCeilingFixtures,setCeilingLightPositions} from './ceiling-fixtures.js?v=20261221-r8';
 import {makePicker} from './pick.js?v=20261221-r4';
 import {addTowels} from './towels.js?v=20261221-r2';
-import {furnishPlan,installRooms} from './rooms.js?v=20261221-r7';
-import {switches,circuits,panel,switchAt} from './circuits.js?v=rooms1';
-import {installPassage} from './passage.js?v=rooms1';
+import {furnishPlan,installRooms} from './rooms.js?v=20261221-r8';
+import {switches,circuits,panel,switchAt} from './circuits.js?v=20261221-r8';
+import {installPassage} from './passage.js?v=20261221-r8';
 import {installBedroom} from './bedroom.js?v=20261221-r7';
-import {installKitchen} from './kitchen.js?v=20261221-r7';
+import {loadWorkside} from './kitchen-workside.js?v=20261221-r8';
+import {installLoggiaDoor} from './loggia-door.js?v=20261221-r8';
+import {loadDiningAssets} from './kitchen-asset-pilot.js?v=20261221-r8';
+import {installKitchen} from './kitchen.js?v=20261221-r8';
 import {entry} from './entry.js?v=rooms1';
 import {makeGrade} from './grade.js?v=20261221-r7';
 import {depthShell,interiorBatches} from './visibility.js?v=20261221-r7';
@@ -13,7 +17,7 @@ import {decorate} from './details.js?v=atelier10';
 import * as T from 'three';
 import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
 import {prepareSalon,insertSalon} from './salon.js?v=20261221-r7';
-import {surfaces} from './finish.js?v=20261221-r7';
+import {surfaces} from './finish.js?v=20261221-r8';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -617,9 +621,15 @@ $('plan').onclick=()=>{
 $('help').onclick=()=>{
   show('Как осмотреть квартиру');
   content.innerHTML='<p><b>На компьютере.</b> Ходьба — WASD или стрелки. Зажмите левую кнопку мыши и потяните, чтобы осмотреться.</p><p><b>На телефоне.</b> Левый джойстик управляет шагом. Свайп вправо поворачивает взгляд вправо, вверх — вверх.</p><p>Нажмите на дверь, шторы, телевизор или светильник. Солнце меняет время суток, лампочка включает и выключает весь свет. Кнопка с ползунками открывает отдельные выключатели в каждой комнате.</p><p>В меню «Вид» доступны широкий обзор, прогулка, кукольный домик и вид сверху. Вращайте макет одним пальцем. Разведите два пальца для увеличения, сдвиньте оба для перемещения. Колёсико и кнопки − и + меняют масштаб. Нажмите на значение масштаба, чтобы увидеть всю квартиру. Нажмите на комнату, чтобы войти.</p><p>«План» и название комнаты позволяют перейти в любую точку маршрута. Для замера выберите две точки на поверхностях.</p><p>Интерьер по мотивам планировки Arena Towers. Вид из окон условный, этаж и соседние здания показаны для примера. Размеры восстановлены по площадям и пропорциям, для заказа мебели нужен обмер.</p>';
+  const credit=document.createElement('p');
+  const licenses=document.createElement('a');
+  licenses.href='living/kitchen-assets/NOTICE.txt';
+  licenses.target='_blank';licenses.rel='noopener';
+  licenses.textContent='Авторы моделей кухни и лицензии';
+  credit.append(licenses);content.append(credit);
   const gl=renderer.getContext();
   const info=document.createElement('p');
-  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · r7';
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · 20261221-r8';
   info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
   content.prepend(info);
 };
@@ -916,11 +926,12 @@ async function run(){
   Object.assign(plan.lights[3],{x:1074,y:1791,z:1.01});
   Object.assign(plan.lights[4],{x:1074,y:1791,z:2.16});
   obstacles=[...plan.walls,...plan.furniture,[811,1359,823,1383],[811,1550,823,1574],[678,1280,784,1288],[811,1434,818,1500]];
+  setCeilingLightPositions(plan);
   const context=renderer.getContext();
   const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
-  const [gltf,colors,salon]=await Promise.all([
+  const [gltf,colors,salon,diningAssets,workside]=await Promise.all([
     new GLTFLoader().loadAsync('arena.glb?v=20261221-r2'),
-    surfaces(plan,advance,maxSize),prepareSalon()
+    surfaces(plan,advance,maxSize),prepareSalon(),loadDiningAssets(),loadWorkside()
   ]);
   model=gltf.scene;
   shared=colors.common;film=makeGrade(renderer,shared);
@@ -928,12 +939,15 @@ async function run(){
   insertSalon(model,salon.geometry);
   entry(model,plan,shared,salon.entryMaps);
   installPassage(model,plan,shared,salon.entryMaps);
-  installKitchen(model,shared,salon.entryMaps);
+  installLoggiaDoor(model,plan,shared);
+  installKitchen(model,shared,salon.entryMaps,diningAssets,workside);
   installBedroom(model,shared,salon.entryMaps);
   installRooms(model);
   addTowels(model,shared);
-  // Give the three previously ambient-only ceiling fills a visible fixture.
-  for(const [x,y] of [[365,731],[988,910],[950,1850]]){
+  installCeilingFixtures(model,shared);
+  // The loggia is deliberately unchanged by the lighting pass.
+  {
+    const [x,y]=[365,731];
     const shade=new T.Mesh(new T.CylinderGeometry(.183,.178,.064,48),colors.material('led','roof'));
     shade.position.copy(toWorld(x,y,2.766));
     shade.userData={finish:'ceilingLamp',action:'roof',custom:true};

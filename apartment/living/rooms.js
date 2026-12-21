@@ -1,6 +1,6 @@
 import {cushion,teddy} from './textiles.js?v=20261221-r7';
 import * as T from 'three';
-import {kit,V} from './passage.js?v=rooms1';
+import {kit,V} from './passage.js?v=20261221-r8';
 
 // Same plan coordinates and vertical datum as the base GLB. The switches,
 // reflections, daylight and shadows are shared with the original furniture.
@@ -345,9 +345,12 @@ function bathrooms({box,rod,ring,plant}){
     rod('brass',x,y+6,1.56,.014,.51,'x');
   }
   box('stone',1011,1612,2.256,151,9,.071);
-  box('glow',1011,1609,2.244,149,1.3,.012,0,'lamp80');
+  // Shield the source from ordinary eye height; click the solid lip to toggle.
+  box('stone',1011,1607.6,2.216,151,1.6,.041,0,'lamp80');
+  box('glow',1011,1611.2,2.249,148,.9,.006,0,'lamp80');
   box('stone',1046,1326,2.416,78,8,.068);
-  box('glow',1046,1323,2.404,76,1.3,.012,0,'lamp81');
+  box('stone',1046,1322.2,2.379,78,1.6,.038,0,'lamp81');
+  box('glow',1046,1325,2.410,75,.9,.006,0,'lamp81');
   box('brass',1078,1279,1.35,14,39,.018);
   for(const [i,k] of ['moss','bone','clay'].entries()){
     const y=1268+i*10,h=.14+i*.042;

@@ -1,5 +1,5 @@
 import {lightField,probeGL} from './field.js?v=20261221-r7';
-import {switches,uniformCode} from './circuits.js?v=rooms1';
+import {switches,uniformCode} from './circuits.js?v=20261221-r8';
 import * as T from 'three';
 
 const palette = {
@@ -537,7 +537,7 @@ export async function surfaces(plan,advance,maxSize=320){
           float roomFill=px.y<790.&&px.x<500.?sw[70]:px.x<500.&&px.y<1276.?
             .16*(sw[7]+sw[11]+sw[12])+.13*sw[13]+.07*sw[16]+.08*(sw[17]+sw[18]+sw[19]+sw[20]):
             px.x>660.&&px.x<811.&&px.y>1290.? (sw[38]+sw[39]+sw[40]+sw[41]+sw[42]+sw[43])/6.:
-            px.x>810.?.25*(sw[50]+sw[54]+sw[55])+.03125*(sw[56]+sw[57]+sw[58]+sw[59]+sw[60]+sw[61]+sw[62]+sw[63]):
+            px.x>810.?.25*(mix(.72,1.,day)*sw[50]+sw[54]+sw[55])+.03125*mix(.36,1.,day)*(sw[56]+sw[57]+sw[58]+sw[59]+sw[60]+sw[61]+sw[62]+sw[63]):
             .2*(sw[8]+sw[49]+sw[51]+sw[52]+sw[53]);
           float baseLight=roomFill;
           if(bedroom){
@@ -563,6 +563,19 @@ export async function surfaces(plan,advance,maxSize=320){
               +sw[77]*.75*exp(-.078*abs(px.y-1113.)-4.3*abs(h-2.67))*band(px.x-1006.,86.,12.));
           }
           if(nursery)baseLight=.18*sw[72]+.285*(bulbs[3]+bulbs[4])+.125*(bulbs[5]+bulbs[6]);
+          if(bedroom||nursery){
+            // A shallow diffuser sends soft warm spill upward without
+            // changing the baked furniture contacts or local reading pools.
+            vec2 centre=bedroom?vec2(988.,910.):vec2(950.,1850.);
+            vec2 drift=(px-centre)/scale;
+            float bounce=1./(1.+.58*dot(drift,drift));
+            float up=smoothstep(1.89,2.77,h);
+            float ceiling=up*max(-n.y,0.);
+            float roomCeiling=bedroom?sw[71]:sw[72];
+            lit=mix(lit,lit*vec3(1.035,1.01,.89),
+              roomCeiling*up*(1.-day)*.62);
+            lit+=roomCeiling*vec3(.57,.409,.267)*bounce*(.43*ceiling+.105*up*(1.-ceiling))*(1.-.74*day);
+          }
           lit+=baseLight*warm*(.115+.19*(1.-day))*(.8+.19*h);
           for(int i=0;i<${plan.lights.length};i++){
             bool bedside=i==1||i==2;
@@ -630,7 +643,7 @@ export async function surfaces(plan,advance,maxSize=320){
             lit+=vec3(1.,.852,.71)*niche*(.26+.29*exp(-3.*abs(h-(bath?2.24:2.40))));
             float d2=dot(toLamp,toLamp);
             float facingLamp=max(0.,dot(n,normalize(toLamp)));
-            lit+=vec3(1.,.845,.675)*pendant*(.145+.66*(.24+.76*facingLamp)/(1.+d2*.72));
+            lit+=vec3(1.,.910,.792)*pendant*(.095+.58*(.31+.69*facingLamp)/(1.+d2*.54));
             vec2 edge=abs(toMirror.zy)-vec2(mirrorHalf,.515);
             float border=length(max(edge,0.))+min(0.,max(edge.x,edge.y));
             float halo=exp(-6.5*abs(border)-9.*abs(toMirror.x));
@@ -687,7 +700,11 @@ export async function surfaces(plan,advance,maxSize=320){
               float z=h+t*sunVector.y/scale;
               float feather=.85+.011*max(t,0.);
               float edge=max(max(-u,u-length(axis)),(z-2.207)*scale);
-              aperture*=1.-smoothstep(2.,4.,t)*(1.-smoothstep(-feather,feather,edge));
+              float hitLeaf=smoothstep(2.,4.,t)*(1.-smoothstep(-feather,feather,edge));
+              // The kitchen's replacement leaf is glazed. Keep shadow from
+              // the frame and mullion; admit most light through the clear pane.
+              float glazing=1.-smoothstep(-1.,1.,max(max(2.5-u,u-length(axis)+2.5),max(.072-z,z-2.15)*scale));
+              aperture*=1.-hitLeaf*(kitchen?1.-.79*glazing:1.);
             }
             vec3 proj=(sunMatrix*vec4(P+n*.023,1.)).xyz*.5+.5;
             proj.z-=.00053;
@@ -700,6 +717,14 @@ export async function surfaces(plan,advance,maxSize=320){
               visible+=weight*texture(sunDepth,proj+vec3(delta,0.));
             }
             float beam=visible*(1./16.)*day*aperture*incidenceSun;
+            // Keep the same window occlusion and continuous shadows. A kitchen-only
+            // bounce fills the colored strip without adding another shadow pass.
+            if(kitchen){
+              vec2 reach=(px-vec2(379.,914.))/vec2(147.,197.);
+              float broad=exp(-dot(reach,reach))*(.38+.62*max(0.,dot(n,normalize(vec3(.22,.63,-.74)))));
+              lit+=vec3(.112,.127,.151)*broad*day;
+              beam*=.77;
+            }
             lit+=vec3(.59,.495,.372)*beam;
           }
           if(bedroom){
@@ -847,6 +872,15 @@ export async function surfaces(plan,advance,maxSize=320){
           #endif
           #ifdef CEILING_FINISH
             if(!wet)col=surface*mix(vec3(.12,.15,.21),vec3(.54+.20*window)*(.72+.28*opened),day)+warm*.19*baseLight+vec3(.10,.13,.18)*exposure;
+            if(bedroom||nursery){
+              vec2 d=(px-(bedroom?vec2(988.,910.):vec2(950.,1850.)))/scale;
+              float powerCeil=(bedroom?sw[71]:sw[72])*(1.-.91*day);
+              float glow=1./(1.+.44*dot(d,d));
+              // The ceiling has its own shading branch, so carry the up-light
+              // here too; preserve the cool room when its ceiling light is off.
+              col+=powerCeil*(vec3(.068,.046,.026)+vec3(.23,.175,.105)*glow);
+              col=mix(col,col*vec3(1.045,1.02,.92),.66*powerCeil);
+            }
           #endif
           #ifdef CURTAIN_FINISH
             float wave=.53+.43*abs(n.z)+n.x*.085;
@@ -985,15 +1019,15 @@ export async function surfaces(plan,advance,maxSize=320){
                 float softness=.015+.035*abs(t);
                 float halo=exp(-abs(border)/softness)*smoothstep(.02,.19,r.x);
                 float spot=max(0.,dot(r,normalize(toLamp)));
-                float stripZ=bath?2.245:2.404;
+                float stripZ=bath?2.249:2.410;
                 float rayT=(stripZ-h)/max(.01,r.y);
                 vec2 atStrip=px+scale*rayT*r.xz;
-                float strip=band(atStrip.y-(end-8.),1.6,5.)*band(atStrip.x-(bath?1011.:1046.),bath?74.:38.,5.)*step(.01,r.y)*step(0.,rayT);
+                float strip=band(atStrip.y-(end-8.),2.4,7.5)*band(atStrip.x-(bath?1011.:1046.),bath?74.:38.,5.)*step(.01,r.y)*step(0.,rayT);
                 float power=bath?sw[80]:sw[81];
-                polish=vec3(1.,.88,.723)*(pendant*(.81*pow(spot,148.)+.28*pow(spot,19.))
-                  +.69*halo*vanity+.91*strip*power);
+                polish=vec3(1.,.88,.723)*(pendant*(.19*pow(spot,72.)+.23*pow(spot,12.))
+                  + .53*halo*vanity+.22*strip*power);
                 polish+=lit*(.09+.19*fresnel)*(.53+.47*cos(r.y*15.+r.x*4.));
-                if(accent)polish+=vec3(1.,.853,.68)*power*.41*exp(-5.*abs(h-stripZ))*band(px.x-(bath?1011.:1046.),bath?76.:38.,6.);
+                if(accent)polish+=vec3(1.,.853,.68)*power*.21*exp(-4.*abs(h-stripZ))*band(px.x-(bath?1011.:1046.),bath?76.:38.,6.);
               }
               vec3 glazeColor=lit*base+polish*glaze*(.75+.47*fresnel);
               col=mix(glazeColor,lit*(accent?vec3(.61,.61,.55):vec3(.57,.55,.51)),grout)*ao;

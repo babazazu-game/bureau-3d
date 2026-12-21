@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {switches,uniformCode} from './circuits.js?v=rooms1';
+import {switches,uniformCode} from './circuits.js?v=20261221-r8';
 
 // Plan points are 90 units per metre. All cloth offsets below are metres.
 // Draw the seven pieces as one mesh, with separate front, back, selvage and fold.

@@ -1,7 +1,7 @@
 import {probeGL} from './field.js?v=20261221-r7';
 import * as T from 'three';
-import {kit,V} from './passage.js?v=rooms1';
-import {switches,uniformCode} from './circuits.js?v=rooms1';
+import {kit,V} from './passage.js?v=20261221-r8';
+import {switches,uniformCode} from './circuits.js?v=20261221-r8';
 
 // Keep the baked bedding, slats, reading strips, furniture and their contact masks.
 function clearPrint(root){
