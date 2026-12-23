@@ -2,9 +2,9 @@
 // as its own layer. The page keeps one sum per room and only adds or removes the layer
 // that changed, so a frame costs one light map lookup and one reflection.
 import * as T from 'three';
-import {switches,switchAt} from './circuits.js?v=20261223-r10';
+import {switches,switchAt} from './circuits.js?v=20261223-r11';
 
-const ROOT='living/rooms/',V='20261223-r10';
+const ROOT='living/rooms/',V='20261223-r11';
 const at=(x,y,h)=>new T.Vector3((x-500)/90,h,(y-1174)/90);
 // zone: curtain pair, reflection boxes [x0,x1,y0,y1,h1, eye x,y,h]
 const ZONES={

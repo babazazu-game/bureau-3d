@@ -1,10 +1,10 @@
 {
-  "version": "20261223-r10",
+  "version": "20261223-r11",
   "sha256": {
-    "index.html": "a91d7aa1c48d71c083f1e76d1a654051b923f4d3d93eaafd64a8f8a85928fa69",
+    "index.html": "4e6c8723c4ccdf1544bb34d4599a1bcb2770bed217b973b594c3bd5dbbcecb21",
     "living/NOTICE.txt": "3aee060ab890676f3488822625f12c41db0d5396a8727dd199caa45f653e82e1",
     "living/astana.webp": "01fc874632f361b9333e1655cc945f8939a02650d682ad2bda5a426bea21571d",
-    "living/baked.js": "d6df344f3a29e9572ff984a9270166854445e491c3a798110d6fc2e4aab15a7a",
+    "living/baked.js": "2b135c13939e9dc1cdfa70b52ad03d982d0e0921f9b23e0f0427b0c94e836c97",
     "living/circuits.js": "04036741dcf23689a360bfc6985ab5d734c9d72db0ab06fcfda560e55b8a98b5",
     "living/grade.js": "99ac5c343684333586298ddfb16f5693c2e4d0d7bc42674ffa4e5fd02c457b38",
     "living/kitchen-assets/NOTICE.txt": "d0b8d2a045bfe9fc1070811bb6f472d7694c83e6ce02d2076346727f29cc0c5e",
@@ -54,7 +54,7 @@
     "living/rooms/tex/tilegreen.webp": "c7c1549e86b2954921ec9aac7c08e7b20a0fd15eaf9a5503833092cb1587cb03",
     "living/rooms/tex/tilewall.webp": "c3c5b05a184beafdd06dfaef1e2b0b559aab5a08e1673e370a446563b8033e2e",
     "living/rooms/tex/walnut.webp": "f3c55e302878511ec8ef7e21399e0022c5bd338c14fa89d175e6037ef42211c0",
-    "living/tour.js": "5e642c514d3082a8edd18ef7e7381f3490897bea91e3f60d20d44b240bf95162",
+    "living/tour.js": "c99297e4919abc0bfb2ca5aafa1767440d01199a0f97b3094bc72af175aa291b",
     "living/visibility.js": "76486437e4f1489fde62997b02c1c33038449bbeaa25c167c77099fb52873d59",
     "plan.json": "62f6dbe1e897113b14ca6d69576691cf067f5ee02610e879f97cb4cbf49e420d",
     "style.css": "f734f8fb91de76877118e3ee839469c233618474297fa773df0c2f0f1a0bc1b1",
