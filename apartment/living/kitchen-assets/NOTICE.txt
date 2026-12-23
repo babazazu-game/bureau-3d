@@ -1,4 +1,4 @@
-Arena Towers — local kitchen workside prototype: asset credits
+Arena Towers — kitchen: asset credits
 
 Dining Chair 02 by James Ray Cock — Poly Haven  
 https://polyhaven.com/a/dining_chair_02
@@ -7,9 +7,9 @@ https://polyhaven.com/a/round_wooden_table_02
 Walnut Veneer 02 by Jenelle van Heerden — Poly Haven  
 https://polyhaven.com/a/walnut_veneer_02
 These assets are CC0: https://polyhaven.com/license .
-Furniture repacked/resized for this scene; chair mesh simplified. Walnut image maps transcoded for web.
+Furniture repacked/resized for this scene; chair mesh simplified. Materials replaced, lighting baked for this scene.
 
 “Built-in Wall Oven”, “Induction Hob”, and “Drip Coffee Maker” by vinish.dev
 https://vinish.dev/free-3d-models/kitchen-appliances
 Creative Commons Attribution 4.0 International: https://creativecommons.org/licenses/by/4.0/
-Model files retained unchanged. Scene integration adapts scale, orientation, shader parameters, and lighting.
+Changes: scale and orientation adapted, meshes merged into the room geometry, materials replaced, lighting baked for this scene.

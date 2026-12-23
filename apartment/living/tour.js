@@ -1,23 +1,11 @@
-import {installCeilingFixtures,setCeilingLightPositions} from './ceiling-fixtures.js?v=20261221-r8';
-import {makePicker} from './pick.js?v=20261221-r4';
-import {addTowels} from './towels.js?v=20261221-r2';
-import {furnishPlan,installRooms} from './rooms.js?v=20261221-r8';
-import {switches,circuits,panel,switchAt} from './circuits.js?v=20261221-r8';
-import {installPassage} from './passage.js?v=20261221-r8';
-import {installBedroom} from './bedroom.js?v=20261221-r7';
-import {loadWorkside} from './kitchen-workside.js?v=20261221-r8';
-import {installLoggiaDoor} from './loggia-door.js?v=20261221-r8';
-import {loadDiningAssets} from './kitchen-asset-pilot.js?v=20261221-r8';
-import {installKitchen} from './kitchen.js?v=20261221-r8';
-import {entry} from './entry.js?v=rooms1';
-import {makeGrade} from './grade.js?v=20261221-r7';
-import {depthShell,interiorBatches} from './visibility.js?v=20261221-r7';
-let film,shell,batches;
-import {decorate} from './details.js?v=atelier10';
+import {makePicker} from './pick.js?v=20261223-r9';
+import {loadRooms,buildRooms,zoneAt} from './baked.js?v=20261223-r9';
+import {fitPlan} from './plan-fit.js?v=20261223-r9';
+import {switches,circuits,panel} from './circuits.js?v=20261223-r9';
+import {makeGrade} from './grade.js?v=20261223-r9';
+import {depthShell,interiorBatches} from './visibility.js?v=20261223-r9';
+let film,shell,batches,roomLight;
 import * as T from 'three';
-import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
-import {prepareSalon,insertSalon} from './salon.js?v=20261221-r7';
-import {surfaces} from './finish.js?v=20261221-r8';
 
 const $=id=>document.getElementById(id);
 const svg={
@@ -67,7 +55,6 @@ const views=[
 ];
 let view='wide',lastInterior='wide',overhead=false;
 let azimuth=0,elevation=0,zoom=1;
-let gtao;
 // arena.py writes one left/right pair per window in facade order.
 let curtainPairs;
 let shadowsDirty=true,paintDirty=true,ready=false,queued=false;
@@ -135,13 +122,6 @@ function fitBuffer(){
   // Changing the canvas size clears the image. Only resize inside a draw.
   if(canvas.width!==Math.floor(innerWidth*scale)||canvas.height!==Math.floor(innerHeight*scale)||renderer.getPixelRatio()!==scale)
     renderer.setDrawingBufferSize(innerWidth,innerHeight,scale);
-  if(gtao){
-    const size=renderer.getDrawingBufferSize(shared.viewport.value);
-    const maxPixels=320000;
-    const factor=Math.min(1,Math.sqrt(maxPixels/(size.x*size.y)));
-    shadowsDirty=true;
-    gtao.setSize(Math.round(size.x*factor),Math.round(size.y*factor));
-  }
 }
 function orient(){
   if(overhead){
@@ -314,18 +294,6 @@ function animate(dt){
       obj.position.x=(c.x-500)/plan.scale*(1-sx);
     }
   }
-  if(shadowsDirty){
-    // The bake excludes moving panels. Their soft floor contacts follow the
-    // exact segments used for collisions and the animated fabric widths.
-    // Door leaves 5 and 6 open into the corridor, admitting borrowed light.
-    shared.wetDoors.value.set(plan.doors[5].value,plan.doors[6].value);
-    const edges=shared.dynamicEdges.value;
-    plan.doors.forEach((d,i)=>edges[i].set(d.x,d.y,...doorEdge(d,d.value)));
-    plan.curtains.forEach((c,i)=>{
-      const width=46.9+(c.width-46.9)*c.value;
-      edges[plan.doors.length+i].set(c.x,c.y,-c.sign*width,0);
-    });
-  }
   const end=Number(day);
   if(shared.day.value!==end){
     const next=T.MathUtils.damp(shared.day.value,end,4,dt);
@@ -346,11 +314,6 @@ function setLights(indices,on){
     switches.value[i]=Number(on);
     if(i<plan.lights.length)lamp(i,on);
   }
-  // Legacy emitters merged in the base model take the mean of their actual bulbs.
-  for(const [base,ids] of [[7,[7,11,12]],[8,[8,49]]])
-    shared.bulbs.value[base]=ids.reduce((a,i)=>a+switches.value[i],0)/ids.length;
-  const first=switches.value[21];
-  shared.salonUniform.value=switches.value.subarray(21,36).every(v=>v===first)?first:-1;
   lights=switches.value.some(Boolean);
   shared.light.value=Number(lights);
   $('lights').classList.toggle('active',!lights);
@@ -358,15 +321,7 @@ function setLights(indices,on){
   repaint();
   if(modal.open)draw();
 }
-function lamp(index,on){
-  repaint();
-  plan.lights[index].on=on;
-  for(const obj of actionObjects('lamp'+index)){
-    obj.material.uniforms.power.value=Number(on);
-  }
-  shared.bulbs.value[index]=Number(on);
-  if(index===0)shared.salonLamp.value=Number(on);
-}
+function lamp(index,on){plan.lights[index].on=on;}
 function activate(id){
   wake();
   if(id.startsWith('door')){
@@ -402,7 +357,7 @@ function target(x,y){
 }
 function action(hit){
   if(!hit)return null;
-  const light=switchAt(hit);
+  const light=roomLight.lampAt(hit);
   if(light>=0&&light<circuits.length)return 'lamp'+light;
   const id=hit.object.userData.action;
   return id&&!['static','roof'].includes(id)?id:null;
@@ -629,7 +584,7 @@ $('help').onclick=()=>{
   credit.append(licenses);content.append(credit);
   const gl=renderer.getContext();
   const info=document.createElement('p');
-  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · 20261221-r8';
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · 20261223-r9';
   info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
   content.prepend(info);
 };
@@ -671,50 +626,6 @@ $('expand').onclick=async()=>{
 };
 const coarse=matchMedia('(pointer:coarse)');
 let continuing=false,lastFrame=0;
-// Three r170: use the two existing half-float targets as a ping-pong pair.
-// Reject hits across silhouettes and let samples follow a sloping wall.
-function configureShadows(pass){
-  const filter=pass.pdMaterial;
-  filter.uniforms.axis={value:new T.Vector2()};
-  filter.fragmentShader=`
-    varying vec2 vUv;
-    uniform sampler2D tDiffuse,tNormal,tDepth;
-    uniform mat4 cameraProjectionMatrixInverse;
-    uniform vec2 resolution,axis;
-    vec3 positionAt(vec2 uv,float depth){
-      vec4 p=cameraProjectionMatrixInverse*vec4(uv*2.-1.,depth*2.-1.,1.);
-      return p.xyz/p.w;
-    }
-    void main(){
-      float depth=texture2D(tDepth,vUv).x;
-      if(depth>=1.){gl_FragColor=vec4(1.);return;}
-      vec3 center=positionAt(vUv,depth);
-      vec3 n=normalize(texture2D(tNormal,vUv).xyz*2.-1.);
-      float sum=texture2D(tDiffuse,vUv).r, weight=1.;
-      for(int i=-4;i<=4;i++){
-        if(i==0) continue;
-        vec2 uv=vUv+axis*float(i)/resolution;
-        vec3 neighbor=positionAt(uv,texture2D(tDepth,uv).x);
-        vec3 normal=texture2D(tNormal,uv).xyz*2.-1.;
-        float plane=abs(dot(neighbor-center,n));
-        float w=exp(-.115*float(i*i))*smoothstep(.55,.97,dot(normal,n))
-                *(1.-smoothstep(.008,.055,plane));
-        sum+=w*texture2D(tDiffuse,uv).r;
-        weight+=w;
-      }
-      gl_FragColor=vec4(vec3(sum/weight),1.);
-    }`;
-  shared.occlusion.value=pass.gtaoRenderTarget.texture;
-}
-function renderShadows(pass){
-  const filter=pass.pdMaterial;
-  filter.uniforms.axis.value.set(1,0);
-  filter.uniforms.tDiffuse.value=pass.gtaoRenderTarget.texture;
-  pass.render(renderer);
-  filter.uniforms.axis.value.set(0,1);
-  filter.uniforms.tDiffuse.value=pass.pdRenderTarget.texture;
-  pass.renderPass(renderer,filter,pass.gtaoRenderTarget,0xffffff,1);
-}
 // Test each panel against the camera and actual openings. Several panels can
 // be visible together. Keep their off-axis views independent across thresholds.
 const mirrorCamera=new T.PerspectiveCamera();
@@ -773,6 +684,8 @@ function reflectRoom(){
   // Cache only an exact match. Rebind every visible texture even on a hit.
   const key=visible.length?[camera.position.x,camera.position.y,camera.position.z,
     shared.day.value,shared.television.value,switches.value.join(''),
+    // light layers arrive a few frames after the switch: refresh with them
+    ...Object.values(roomLight.zones).map(z=>[z.rev,z.probes.map(p=>p.rev),z.exposure.value.toFixed(4)]),
     ...plan.doors.map(d=>d.value),...plan.curtains.map(c=>c.value)].join('|'):'';
   const viewport=shared.viewport.value,sx=viewport.x,sy=viewport.y;
   try{
@@ -812,28 +725,19 @@ function reflectRoom(){
     }
   }
 }
+let settling=false,step=1/60;
 function draw(){
   if(bufferDirty)fitBuffer();
   // Reuse the current AO map until geometry, projection or pose changes.
   // Every moving frame gets a fresh map, including the first frame of a turn.
   const moved=shadowsDirty||!shadowCamera.equals(camera.matrixWorld);
   if(!moved&&!paintDirty)return;
-  if(gtao&&moved){
-    for(const obj of transparent)obj.visible=false;
-    marks.visible=false;
-    try{
-      renderShadows(gtao);
-    }finally{
-      renderer.setRenderTarget(null);
-      for(const obj of transparent)obj.visible=true;
-      marks.visible=true;
-    }
-  }
+  // Add or remove only the light layers that changed.
+  settling=roomLight.update(scene,zoneAt(...player),{overhead,dt:step,rest:shared.day.value===Number(day)&&plan.curtains.every(c=>c.goal===c.value)});
   reflectRoom();
-  const graded=!overhead&&[rooms[0],rooms[1],rooms[4],rooms[5]].includes(currentRoom());
   shell.visible=!overhead;
   if(!overhead)batches.begin(camera,true);
-  try{film(scene,camera,graded,!overhead&&[rooms[2],rooms[3]].includes(currentRoom()));}
+  try{film(scene,camera,false,false,!overhead);}
   finally{shell.visible=false;if(!overhead)batches.end();}
   shadowCamera.copy(camera.matrixWorld);
   shadowsDirty=paintDirty=false;
@@ -855,57 +759,13 @@ function frame(now){
       viewTarget=action(target(innerWidth/2,innerHeight/2));
       $('use').hidden=!viewTarget||measuring;
     }
-    draw();
-    if(walking||shared.day.value!==Number(day)||
+    step=dt;draw();
+    if(settling)paintDirty=true;
+    if(settling||walking||shared.day.value!==Number(day)||
        plan.doors.some(d=>d.goal!==d.value)||plan.curtains.some(c=>c.goal!==c.value)){
       continuing=true;
       wake();
     }
-  }
-}
-// Static orthographic depth from the sun. The camera and hardware filtering
-// stay fixed in world space while the viewer moves. The moving curtain masks
-// are applied separately in the material, so they never need another pass.
-const sunCamera=new T.OrthographicCamera(-5.9,5.9,3.35,-3.35,.1,26);
-let daylightMap;
-function captureSun(){
-  const focus=new T.Vector3(1.93,1.23,-3.44);
-  const w=coarse.matches?1152:1536,h=coarse.matches?654:872;
-  if(!daylightMap){
-    const depth=new T.DepthTexture(w,h,T.UnsignedIntType);
-    depth.compareFunction=T.LessEqualCompare;
-    depth.minFilter=depth.magFilter=T.LinearFilter;
-    daylightMap=new T.WebGLRenderTarget(w,h,{depthTexture:depth,format:T.RedFormat});
-  }
-  sunCamera.position.copy(focus).addScaledVector(shared.sunVector.value,13);
-  sunCamera.lookAt(focus);
-  sunCamera.updateMatrixWorld();
-  shared.sunMatrix.value.multiplyMatrices(sunCamera.projectionMatrix,sunCamera.matrixWorldInverse);
-  const hidden=[];
-  model.traverse(obj=>{
-    if(!obj.isMesh||!obj.visible)return;
-    const {finish,action}=obj.userData;
-    if(!['static','roof','television'].includes(action)||['view','glass','water'].includes(finish)){
-      hidden.push(obj);
-      obj.visible=false;
-    }
-  });
-  const depthOnly=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false});
-  const roof=actionObjects('roof').filter(obj=>!obj.visible);
-  try{
-    for(const obj of roof)obj.visible=true;
-    scene.overrideMaterial=depthOnly;
-    marks.visible=false;
-    renderer.setRenderTarget(daylightMap);
-    renderer.render(scene,sunCamera);
-    shared.sunDepth.value=daylightMap.depthTexture;
-  }finally{
-    renderer.setRenderTarget(null);
-    scene.overrideMaterial=null;
-    for(const obj of hidden)obj.visible=true;
-    for(const obj of roof)obj.visible=false;
-    marks.visible=true;
-    depthOnly.dispose();
   }
 }
 async function run(){
@@ -915,61 +775,27 @@ async function run(){
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json?v=20261221-r2');
+  const response=await fetch('plan.json?v=20261223-r9');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
-  plan.circles.push([771,1104,18]);
-  plan.furniture.push([692,690,783,759],[532,714,570,752]);plan.lights[0].z=.958;
-  furnishPlan(plan);
-  // The remodel moved the reading lamps to the back of the two bunk niches.
-  Object.assign(plan.lights[3],{x:1074,y:1791,z:1.01});
-  Object.assign(plan.lights[4],{x:1074,y:1791,z:2.16});
+  fitPlan(plan);
   obstacles=[...plan.walls,...plan.furniture,[811,1359,823,1383],[811,1550,823,1574],[678,1280,784,1288],[811,1434,818,1500]];
-  setCeilingLightPositions(plan);
   const context=renderer.getContext();
-  const maxSize=context.getParameter(context.MAX_3D_TEXTURE_SIZE);
-  const [gltf,colors,salon,diningAssets,workside]=await Promise.all([
-    new GLTFLoader().loadAsync('arena.glb?v=20261221-r2'),
-    surfaces(plan,advance,maxSize),prepareSalon(),loadDiningAssets(),loadWorkside()
-  ]);
-  model=gltf.scene;
-  shared=colors.common;film=makeGrade(renderer,shared);
-  shared.salonUniform={value:1};shared.salonLamp={value:1};shared.panorama={value:salon.skyline};
-  insertSalon(model,salon.geometry);
-  entry(model,plan,shared,salon.entryMaps);
-  installPassage(model,plan,shared,salon.entryMaps);
-  installLoggiaDoor(model,plan,shared);
-  installKitchen(model,shared,salon.entryMaps,diningAssets,workside);
-  installBedroom(model,shared,salon.entryMaps);
-  installRooms(model);
-  addTowels(model,shared);
-  installCeilingFixtures(model,shared);
-  // The loggia is deliberately unchanged by the lighting pass.
-  {
-    const [x,y]=[365,731];
-    const shade=new T.Mesh(new T.CylinderGeometry(.183,.178,.064,48),colors.material('led','roof'));
-    shade.position.copy(toWorld(x,y,2.766));
-    shade.userData={finish:'ceilingLamp',action:'roof',custom:true};
-    model.add(shade);
-  }
+  const data=await loadRooms(advance);
+  roomLight=buildRooms(data,renderer,{small:coarse.matches,wake:repaint});
+  ({model,shared}=roomLight);film=makeGrade(renderer,shared);
   setupPanels();
   model.traverse(obj=>{
     if(!obj.isMesh)return;
-    const {action,finish}=obj.userData;
-    if(!obj.userData.custom)obj.material=obj.userData.salon?salon.build(obj,shared):colors.material(finish,action);
+    const {action}=obj.userData;
     if(obj.material.transparent)transparent.push(obj);
     if(!interactive.has(action))interactive.set(action,[]);
     interactive.get(action).push(obj);
   });
-  decorate(model,shared,salon.build);
   scene.add(model);
   pick=makePicker(model);
-  captureSun();
-  salon.reflect(renderer,scene);
-  canvas.addEventListener('webglcontextrestored',()=>{for(const a of panels||[])a.pose=null;salon.reflect(renderer,scene);refresh()});
-  canvas.addEventListener('webglcontextrestored',captureSun);
-  shared.floorMask.value=colors.contactMap(plan,model);
+  canvas.addEventListener('webglcontextrestored',()=>{for(const a of panels||[])a.pose=null;roomLight.reset();refresh()});
   shell=depthShell(model,o=>['static','roof','television'].includes(o.userData.action));
   scene.add(shell);
   // The last four collision rectangles are window sills (arena.py).
@@ -979,21 +805,6 @@ async function run(){
     return {axis,along,at:(a[axis]+z[axis])/2,lo:a[along]+.035,hi:z[along]-.035,bottom:0,top:plan.height};
   });
   batches=interiorBatches(model,scene,{eligible:o=>o.userData.action==='static',walls});
-  // Only the fallback needs a normal pass, GTAO and two denoising passes.
-  if(!shared.baked.value&&(renderer.extensions.has('EXT_color_buffer_float')||
-     renderer.extensions.has('EXT_color_buffer_half_float'))){
-    try{
-      const {GTAOPass}=await import('../vendor/postprocessing/GTAOPass.js');
-      const pass=new GTAOPass(scene,camera,1,1);
-      pass.output=GTAOPass.OUTPUT.Off;
-      pass.updateGtaoMaterial({radius:.38,thickness:.65,distanceExponent:1.55,samples:9});
-      configureShadows(pass);
-      gtao=pass;
-    }catch(error){
-      // Even if both optional resources are unavailable, keep floor contacts.
-      console.warn('Резервное затенение недоступно',error);
-    }
-  }
   resize();
   plan.doors.forEach(d=>{
     d.value=0;d.goal=['door2','door3'].includes(d.id)?0:Number(d.opened);
@@ -1004,6 +815,7 @@ async function run(){
   animate(1);orient();advance();
   $('stage').textContent='Готовим освещение';
   await new Promise(resolve=>requestAnimationFrame(resolve));
+  await roomLight.ready(scene,zoneAt(...player));
   draw();
   // WebGL commands are asynchronous. Let the GPU finish before accepting input.
   if(!context.isContextLost()){
@@ -1021,11 +833,6 @@ async function run(){
   $('boot').hidden=true;
   ready=true;
   wake();
-  colors.loadStone().then(changed=>{
-    if(changed){
-      repaint();
-    }
-  });
 }
 run().catch(err=>{
   console.error(err);

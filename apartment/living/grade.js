@@ -101,6 +101,14 @@ vec3 tonemap(vec3 c, float P){
     vec3 c=texture2D(tColor,vUv).rgb;
     if(mode<.5){gl_FragColor=vec4(c,1.);return;}
     float ao=mode>1.5?texture2D(tAO,vUv).r:1.;
+    if(mode>3.5){
+      // Path-traced room: contacts are in the light layers. Add only lens glow, a light vignette and dither.
+      vec3 g=textureLod(tColor,vUv,3.2).rgb*.45+textureLod(tColor,vUv,5.).rgb*.55;
+      c+=max(g-.70,0.)*vec3(.42,.36,.29)*(1.-c);
+      vec2 q=vUv-.5;c*=1.-.11*smoothstep(.12,.60,dot(q,q));
+      float d=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      gl_FragColor=vec4(c+(d-.5)/255.,1.);return;
+    }
     if(mode>2.5){
       // The existing bedroom and nursery textures are already display-referred. Darken
       // contacts without applying a second gamma transform or clipping whites.
@@ -130,9 +138,9 @@ vec3 tonemap(vec3 c, float P){
  const blur=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:material.vertexShader,fragmentShader:AOBLUR_FS,
    uniforms:{tAO:{value:null},uDir:{value:new T.Vector2()}}});
  function pass(m,dst){mesh.material=m;renderer.setRenderTarget(dst);renderer.render(scene,camera);}
- return (world,eye,graded=true,localShadows=false)=>{
-   const full=graded||localShadows;
-   material.uniforms.mode.value=localShadows?3:graded?2:0;
+ return (world,eye,graded=true,localShadows=false,baked=false)=>{
+   const full=graded||localShadows||baked;
+   material.uniforms.mode.value=baked?4:localShadows?3:graded?2:0;
    if(rt.texture.generateMipmaps!==full)rt.dispose();
    rt.texture.generateMipmaps=full;
    rt.texture.minFilter=full?T.LinearMipMapLinearFilter:T.LinearFilter;
@@ -142,7 +150,7 @@ vec3 tonemap(vec3 c, float P){
    rt.setSize(size.x,size.y);
    renderer.setRenderTarget(rt);common.film.value=graded?1:-1;
    try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null);common.film.value=0;}
-   if(!full){pass(material,null);return;}
+   if(!full||baked){pass(material,null);return;}
    ao.uniforms.uRadius.value=localShadows?.17:.119;
    const k=Math.min(.8,Math.sqrt(875000/(size.x*size.y)));
    const w=Math.max(1,Math.floor(size.x*k)),h=Math.max(1,Math.floor(size.y*k));
