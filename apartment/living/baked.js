@@ -2,9 +2,9 @@
 // as its own layer. The page keeps one sum per room and only adds or removes the layer
 // that changed, so a frame costs one light map lookup and one reflection.
 import * as T from 'three';
-import {switches,switchAt} from './circuits.js?v=20261223-r9';
+import {switches,switchAt} from './circuits.js?v=20261223-r10';
 
-const ROOT='living/rooms/',V='20261223-r9';
+const ROOT='living/rooms/',V='20261223-r10';
 const at=(x,y,h)=>new T.Vector3((x-500)/90,h,(y-1174)/90);
 // zone: curtain pair, reflection boxes [x0,x1,y0,y1,h1, eye x,y,h]
 const ZONES={
@@ -72,7 +72,7 @@ export async function loadRooms(advance=()=>{}){
 }
 
 const SURFACE=`varying vec3 P,N;varying vec2 U,L;
- uniform sampler2D map,lm;uniform samplerCube env;uniform vec3 tint,lo,hi,eye,pane;uniform vec4 finish;uniform float film,shine,exposure,amb,above;
+ uniform sampler2D map,lm;uniform samplerCube env;uniform vec3 tint,lo,hi,eye,pane;uniform vec4 finish;uniform float film,shine,exposure,amb,above,fill;
  uniform float sw[${switches.value.length}];
  ${FILM}
  void main(){
@@ -84,6 +84,7 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
   float g=dot(E,vec3(.2126,.7152,.0722));
   // From above: wall tops and outer sides never saw a lamp, give them plain daylight.
   E+=above*amb*(.52+.30*n.y+.10*n.x)*(1.-smoothstep(.0,.10,g/amb));
+  E+=fill*vec3(.93,1.,1.10);   // eyes adapt: an unlit corner is dim, not black
   vec3 c=a*E*(1.-finish.y);
   #ifdef SHEEN
    c+=finish.z*(a*.7+.06)*E*f*f*f;
@@ -149,7 +150,7 @@ export function buildRooms(data,renderer,{small=false,wake=()=>{}}={}){
  for(const [key,def] of Object.entries(ZONES)){
    const z=zones[key]={...def,key2:def.key,key,...data.zones[key],mean:.004,rev:0,drawn:false,lamps:[]};
    z.rt=new T.WebGLRenderTarget(size,size,{type:T.HalfFloatType,depthBuffer:false,generateMipmaps:false});
-   z.exposure={value:1};z.amb={value:.2};z.pane={value:new T.Vector3()};
+   z.exposure={value:1};z.amb={value:.2};z.fill={value:0};z.pane={value:new T.Vector3()};
    z.probes=def.probes.map(([x0,x1,y0,y1,h,ex,ey,eh])=>({rev:-1,
      cube:new T.WebGLCubeRenderTarget(small?128:256,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}),
      env:{value:none},lo:{value:at(x0,y0,0)},hi:{value:at(x1,y1,h)},eye:{value:at(ex,ey,eh)}}));
@@ -168,7 +169,7 @@ export function buildRooms(data,renderer,{small=false,wake=()=>{}}={}){
      if(k==='ribglass'&&key==='H')D.PANE=1;
      const m=new T.ShaderMaterial({defines:D,vertexShader:VERTEX,fragmentShader:SURFACE,
        side:cfg.two.includes(k)||key==='B'&&['sheet','throw','terracotta','sand'].includes(k)?T.DoubleSide:T.FrontSide,
-       uniforms:{film:shared.film,shine:shared.shine,above:shared.above,sw:switches,lm:{value:z.rt.texture},exposure:z.exposure,amb:z.amb,pane:z.pane,
+       uniforms:{film:shared.film,shine:shared.shine,above:shared.above,sw:switches,lm:{value:z.rt.texture},exposure:z.exposure,amb:z.amb,fill:z.fill,pane:z.pane,
          env:q.env,lo:q.lo,hi:q.hi,eye:q.eye,map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},
          tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
      if(k==='sheer'||k==='glass'){m.transparent=true;m.depthWrite=false;}
@@ -248,11 +249,35 @@ export function buildRooms(data,renderer,{small=false,wake=()=>{}}={}){
   void main(){vec3 c=vec3(.72,.685,.63)*(.74+.26*N.y+.10*N.x+.04*N.z);OUT(1.);}`,{});
  outside.visible=false;outside.raycast=()=>{};
 
+ // --- seals: a closed leaf leaves about 2 cm to its frame, enough to see the lit room behind it.
+ const seals={},SEALS={door0:[0,794,316.8,378.5],door1:[1,500,1190.6,1266.1],door2:[0,1174,627.6,684],door3:[0,1174,684,740.4],
+  door4:[0,1174,840.9,915.4],door5:[1,929,1194.6,1270.1],door6:[1,929,1457.9,1533.4],door7:[0,1671.5,830.9,906.4]};
+ for(const [id,[side,line,a,b]] of Object.entries(SEALS)){
+  const p=[],n=[],l=id==='door3'?0:3.4,r=id==='door2'?0:3.4,pt=(u,h,t)=>side?at(line+t,u,h).toArray():at(u,line+t,h).toArray();
+  for(const t of [-1.1,1.1])for(const [u0,u1,h0,h1] of [[a-l,a+.4,0,2.24],[b-.4,b+r,0,2.24],[a,b,2.185,2.24],[a,b,0,.022]]){
+   const q=[pt(u0,h0,t),pt(u1,h0,t),pt(u1,h1,t),pt(u0,h1,t)];
+   for(const i of [0,1,2,0,2,3]){p.push(...q[i]);n.push(...(side?[Math.sign(t),0,0]:[0,0,Math.sign(t)]));}
+  }
+  cfg.panels['seal-'+id]={p,n};
+  const o=seals[id]=plain('seal-'+id,{action:id,finish:'seal'},`void main(){vec3 c=vec3(.050,.041,.035);OUT(.02);}`,{});
+  o.material.side=T.DoubleSide;o.layers.enable(5);
+ }
+
+ // Door sills: the floors of neighbouring rooms stop short of each other under the leaf.
+ {const p=[],n=[];
+  for(const [side,line,a,b] of Object.values(SEALS)){
+   const pt=(u,t)=>(side?at(line+t,u,-.004):at(u,line+t,-.004)).toArray(),q=[pt(a-4,-14),pt(b+4,-14),pt(b+4,14),pt(a-4,14)];
+   for(const i of [0,1,2,0,2,3]){p.push(...q[i]);n.push(0,1,0);}
+  }
+  cfg.panels.sills={p,n};
+  const o=plain('sills',{action:'static',finish:'sill'},'void main(){vec3 c=vec3(.075,.060,.050);OUT(.03);}',{});
+  o.material.side=T.DoubleSide;o.layers.enable(5);}
+
  // --- light sums
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,transparent:true,
    blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneFactor,blendEquation:T.AddEquation,
-   uniforms:{w:{value:new T.Vector3()},t:{value:null}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-   fragmentShader:'varying vec2 u;uniform vec3 w;uniform sampler2D t;void main(){vec3 c=texture2D(t,u).rgb;gl_FragColor=vec4(c*c*c*w,0.);}'}));
+   uniforms:{w:{value:new T.Vector3()},t:{value:null},root:{value:3}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+   fragmentShader:'varying vec2 u;uniform vec3 w;uniform sampler2D t;uniform float root;void main(){vec3 c=texture2D(t,u).rgb;vec3 q=c*c*c;if(root>4.)q*=c*c;gl_FragColor=vec4(q*w,0.);}'}));
  quad.frustumCulled=false;const flat=new T.Scene();flat.add(quad);const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const recent=[],LIMIT=small?6:12;
  function open(l){
@@ -273,7 +298,7 @@ export function buildRooms(data,renderer,{small=false,wake=()=>{}}={}){
  }
  // Returns false while a layer is still being decoded.
  function relight(z){
-   const todo=[];
+   const todo=[];let less=false;
    for(const l of z.layers){
      l.now??=new T.Vector3();
      if(want(z,l).distanceToSquared(l.now)>1e-9||(z.drawn===false&&goal.x>0))todo.push(l);
@@ -282,40 +307,49 @@ export function buildRooms(data,renderer,{small=false,wake=()=>{}}={}){
    const wait=todo.filter(l=>!l.t);
    if(wait.length){if(!z.waiting){z.waiting=true;Promise.all(wait.map(open)).finally(()=>{z.waiting=false;wake();});}return false;}
    const auto=renderer.autoClear;renderer.autoClear=false;renderer.setRenderTarget(z.rt);
-   if(!z.drawn){const c=renderer.getClearColor(new T.Color()),a=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.clear();renderer.setClearColor(c,a);for(const l of z.layers)l.now.set(0,0,0);}
+   const fresh=!z.drawn;
+   if(fresh){const c=renderer.getClearColor(new T.Color()),a=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.clear();renderer.setClearColor(c,a);for(const l of z.layers)l.now.set(0,0,0);}
    for(const l of todo){
-     want(z,l);quad.material.uniforms.w.value.copy(goal).sub(l.now).multiplyScalar(l.scale);quad.material.uniforms.t.value=l.t;
+     want(z,l);if(goal.x<l.now.x-1e-6||goal.y<l.now.y-1e-6)less=true;quad.material.uniforms.w.value.copy(goal).sub(l.now).multiplyScalar(l.scale);quad.material.uniforms.t.value=l.t;quad.material.uniforms.root.value=l.root||3;
      renderer.render(flat,ortho);l.now.copy(goal);
      const i=recent.indexOf(l);if(i>=0)recent.splice(i,1);recent.push(l);
    }
    renderer.setRenderTarget(null);renderer.autoClear=auto;z.drawn=true;z.rev++;
+   // Taking light away leaves rounding errors of the brighter sum: visible as coloured
+   // stains in a dark room. Remember to add the remaining layers up again from zero.
+   z.debt=fresh?false:z.debt||less;
    while(recent.length>LIMIT)close(recent.shift());
    z.mean=.004;for(const l of z.layers)z.mean+=(l.now.x+l.now.y+l.now.z)/3*l.mean;
-   z.amb.value=z.mean;
+   z.amb.value=z.mean;z.fill.value=z.mean*.13*Math.max(0,1-z.mean/.06);
    const sky=z.layers.find(l=>l.id==='sky');z.pane.value.copy(sky.now).multiplyScalar(z.key==='H'?.045*sky.power:0);
    return true;
  }
+ // Reflections also show the neighbours through open doors.
+ const LINKS=['KK','KH','LH','LH','BH','WH','WH','NH'];let opened=LINKS.map(()=>false);
+ const stamp=z=>{let k=String(z.rev);for(const [i,l] of LINKS.entries())if(opened[i]&&l.includes(z.key)){const o=l.replace(z.key,'')[0];k+='|'+i+':'+zones[o].rev;}return k;};
  function reflect(z,p,scene){
    const film=shared.film.value,hidden=shared.viewport.value.clone(),shine=shared.shine.value;
    const above=shared.above.value;shared.above.value=0;p.env.value=none;still.value=z.mean*.6;shared.shine.value=0;shared.film.value=2;shared.viewport.value.set(0,0);
    cam.renderTarget=p.cube;cam.position.copy(p.eye.value);
    try{cam.update(renderer,scene);}finally{shared.film.value=film;shared.viewport.value.copy(hidden);shared.shine.value=shine;shared.above.value=above;}
-   p.env.value=p.cube.texture;p.rev=z.rev;
+   p.env.value=p.cube.texture;p.rev=stamp(z);
  }
  const target=z=>3.1*(z.key2??1)*('HW'.includes(z.key)?1:.80+.20*shared.day.value)*Math.pow(z.mean/.2,-.52);   // evenings stay a little darker
  let current='',level=0;
  // Returns true while something still has to change: call again next frame.
- function update(scene,key,{rest=true,overhead=false,dt=1/60}={}){
+ function update(scene,key,{rest=true,overhead=false,dt=1/60,doors=[]}={}){
    shared.above.value=overhead?1:0;outside.visible=overhead;
    const list=[zones[key],...Object.values(zones).filter(z=>z.key!==key)];let busy=false;
+   for(const [i,d] of doors.entries()){seals['door'+i].visible=d.value<.02&&!overhead;if(d.value===d.goal)opened[i]=d.value>.02;}
    for(const [i,z] of list.entries())if(!i||rest||!z.drawn)relight(z);
+   if(rest){const z=list.find(z=>z.debt&&z.drawn);if(z&&!list.some(z=>!z.drawn)){z.drawn=false;relight(z);busy=true;}}
    const aim=target(zones[key]);
    if(!level||overhead!==current)level=aim;
    else{const d=Math.log(aim/level);level=Math.abs(d)<.012?aim:level*Math.exp(d*(1-Math.exp(-dt*5)));busy=level!==aim;}
    current=overhead;
    for(const z of list)z.exposure.value=overhead?target(z):level;
-   if(rest&&list.every(z=>z.drawn)){
-     const due=[];for(const z of list)for(const p of z.probes)if(p.rev!==z.rev)due.push([z,p]);
+   if(rest&&list.every(z=>z.drawn&&!z.debt)){
+     const due=[];for(const z of list)for(const p of z.probes)if(p.rev!==stamp(z))due.push([z,p]);
      if(due.length){reflect(...due[0],scene);if(!shared.shine.value&&due.length===1)shared.shine.value=1;busy=busy||due.length>1;}
    }
    return busy;
@@ -337,5 +371,6 @@ export function buildRooms(data,renderer,{small=false,wake=()=>{}}={}){
    for(const [c,box] of zones[u.zone].lamps){const q=box.distanceToPoint(hit.point);if(q<d){d=q;best=c;}}
    return best;
  }
- return {model,shared,zones,update,ready,lampAt,reset(){for(const z of Object.values(zones)){z.drawn=false;for(const p of z.probes)p.rev=-1;for(const l of z.layers)close(l);}recent.length=0;}};
+ const idle=()=>Object.values(zones).every(z=>z.drawn&&!z.waiting&&!z.debt&&z.probes.every(p=>p.rev===stamp(z)));
+ return {model,shared,zones,update,ready,idle,lampAt,reset(){for(const z of Object.values(zones)){z.drawn=false;for(const p of z.probes)p.rev=-1;for(const l of z.layers)close(l);}recent.length=0;}};
 }

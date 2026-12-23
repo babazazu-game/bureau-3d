@@ -1,9 +1,9 @@
-import {makePicker} from './pick.js?v=20261223-r9';
-import {loadRooms,buildRooms,zoneAt} from './baked.js?v=20261223-r9';
-import {fitPlan} from './plan-fit.js?v=20261223-r9';
-import {switches,circuits,panel} from './circuits.js?v=20261223-r9';
-import {makeGrade} from './grade.js?v=20261223-r9';
-import {depthShell,interiorBatches} from './visibility.js?v=20261223-r9';
+import {makePicker} from './pick.js?v=20261223-r10';
+import {loadRooms,buildRooms,zoneAt} from './baked.js?v=20261223-r10';
+import {fitPlan} from './plan-fit.js?v=20261223-r10';
+import {switches,circuits,panel} from './circuits.js?v=20261223-r10';
+import {makeGrade} from './grade.js?v=20261223-r10';
+import {depthShell,interiorBatches} from './visibility.js?v=20261223-r10';
 let film,shell,batches,roomLight;
 import * as T from 'three';
 
@@ -584,7 +584,7 @@ $('help').onclick=()=>{
   credit.append(licenses);content.append(credit);
   const gl=renderer.getContext();
   const info=document.createElement('p');
-  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · 20261223-r9';
+  info.textContent='Графика этой вкладки · '+adapter+' · '+gl.drawingBufferWidth+' × '+gl.drawingBufferHeight+' · 20261223-r10';
   info.style.cssText='border-top:1px solid #d9d1c7;padding-top:12px;font-size:13px;overflow-wrap:anywhere';
   content.prepend(info);
 };
@@ -733,7 +733,9 @@ function draw(){
   const moved=shadowsDirty||!shadowCamera.equals(camera.matrixWorld);
   if(!moved&&!paintDirty)return;
   // Add or remove only the light layers that changed.
-  settling=roomLight.update(scene,zoneAt(...player),{overhead,dt:step,rest:shared.day.value===Number(day)&&plan.curtains.every(c=>c.goal===c.value)});
+  renderer.setClearColor(0x120f0d);
+  settling=roomLight.update(scene,zoneAt(...player),{overhead,dt:step,doors:plan.doors,rest:shared.day.value===Number(day)&&plan.curtains.every(c=>c.goal===c.value)});
+  renderer.setClearColor(overhead?0xc0b5a9:0x120f0d);
   reflectRoom();
   shell.visible=!overhead;
   if(!overhead)batches.begin(camera,true);
@@ -775,7 +777,7 @@ async function run(){
   addEventListener('resize',resize);
   resize();
   const advance=()=>$('progress').value++;
-  const response=await fetch('plan.json?v=20261223-r9');
+  const response=await fetch('plan.json?v=20261223-r10');
   if(!response.ok)throw Error('Не загрузился план');
   plan=await response.json();
   advance();
