@@ -2,21 +2,24 @@
 // The page keeps one sum per zone and only adds or removes the layer that changed,
 // so a frame costs one light lookup and one reflection.
 import * as T from 'three';
-const V='2',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
+const V='3',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
 const LAMPS=[[2,'Лампы над столами'],[1,'Бра на стене'],[3,'Подсветка полок'],[4,'Бар'],[5,'Зал и окна'],[6,'Дерево'],[7,'Туалет']],N=8;
 // name, x, y, direction from north clockwise, tilt
-const SPOTS=[['Лаунж',3.95,6.6,-.66,-.10],['Полки',2.35,7.42,0,.05],['Зал',4.3,6.7,2.18,-.05],['Кресла',4.6,4.9,-2.15,-.12],['Дерево',9.9,6.0,-2.30,.04],['Бар',8.2,5.75,-.10,-.06],['Диван',12.9,2.4,1.05,-.08],['Туалет',13.45,6.95,.12,-.10]];
-const BLOCK=[[0,4.44,9.33,10],[0,.62,6.6,9.4],[4.92,11.28,7.2,8.08],[4.6,12,9.34,10],[11.94,13,6.44,6.57],[14,16,6.44,6.57],[11.94,12.07,6.4,10],[13.9,14.08,6.5,7.6],[12.5,14.6,9.45,10],[15.35,16,8.6,9.1],[1.3,5.5,.3,1.3],[9.3,14.5,.3,1.3],[15.38,16,.95,6.06],[.78,2.86,5.98,6.34]];
+const SPOTS=[['Лаунж',3.95,6.6,-.66,-.10],['Полки',2.35,7.42,0,.05],['Зал',4.3,6.7,2.18,-.05],['Кресла',4.6,4.9,-2.15,-.12],['Дерево',9.9,6.0,-2.30,.04],['Бар',8.2,5.75,-.10,-.06],['Диван',12.9,2.4,1.05,-.08],['Туалет',13.15,7.72,.20,-.12]];
+const BLOCK=[[0,4.44,9.33,10],[0,.62,6.6,9.4],[4.92,11.28,7.2,8.08],[4.6,12,9.34,10],[11.94,13,6.44,6.57],[14,16,6.44,6.57],[11.94,12.07,6.4,10],[12.5,14.6,9.45,10],[15.35,16,8.6,9.1],[1.3,5.5,.3,1.3],[9.3,14.5,.3,1.3],[15.38,16,.95,6.06],[.78,2.86,5.98,6.34]];
 const ROUND=[[7.4,3.9,1.5],[.36,6.22,.22],[1.42,8.98,.34],[3.28,8.98,.34],[1.16,7.52,.34],[1.4,8.24,.3],[3.36,8.22,.3],[1.94,7.46,.3],[7.35,6.8,.2],[8,6.8,.2],[8.67,6.8,.2],[9.35,6.8,.2],[.46,.8,.22],[1.62,3.3,.42],[3.42,3.42,.42],[2.55,2.72,.34],[15.55,9.62,.2],[12.42,7.2,.2]];
 for(const y of [1.75,3.5,5.22])ROUND.push([15.06,y,.33],[14.32,y,.3]);
 for(const [x,y,a] of [[11.45,2.75,.35],[12.25,4.85,-.5]])ROUND.push([x,y,.34],[x-.76*Math.cos(a),y-.76*Math.sin(a),.3],[x+.77*Math.cos(a),y+.77*Math.sin(a),.3]);
 // The hall's reflections show only the shell: the tree or a chair seen from the probe would land in a wrong place. The floor and the mirror have their own.
+const FRAME=new Set(['B_walnut','B_clayw','B_wall','B_floor','B_terra','B_ceiling']);   // of the hall, still seen around the closed door from inside
 const SHELL=new Set(['floor','terra','greenfloor','wall','ceiling','clayw','olivewall','beam','bronze','zellige','kitkat','walnut','stone','deck','opal','led','brass','menu']);
 // small things that nobody misses in the floor
 const TINY=/^(books|latte|ceramic|sageglaze|paper|black|beans|glass|amber|earth|olivea|m_(?!island|mid|pachira).*)$/;
 const HALL=[new T.Vector3(0,0,-10),new T.Vector3(16,3.4,0)],BOX={D:[new T.Vector3(12.07,0,-9.99),new T.Vector3(15.99,2.72,-6.57)]};
 const EYES={A:new T.Vector3(2.7,1.45,-7.9),B:new T.Vector3(10.4,1.5,-3.3),C:new T.Vector3(8.1,1.75,-8.7),D:new T.Vector3(13.9,1.5,-8.3),M:new T.Vector3(15.3,1.9,-3.48)};
 
+// washroom door: hinge, opening angle, length of the leaf; exported open
+const HX=14.012,HY=6.6,SWING=84*Math.PI/180,LEAF=1.02,door={open:0,goal:0},ease=x=>x*x*(3-2*x);
 const FILM=/* glsl */`
  vec3 agx(vec3 c){
   const mat3 A=mat3(.842479062,.042328242,.042375655,.0784336,.878468636,.0784336,.079223745,.079166127,.879142974);
@@ -27,8 +30,12 @@ const FILM=/* glsl */`
   return clamp(B*x,0.,1.);
  }
  vec3 grain(vec3 c){return c+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;}`;
-const VERTEX=`attribute vec2 chart;varying vec3 P,N;varying vec2 U,L;uniform vec2 tile;uniform float flip;
- void main(){P=position;N=normal;U=uv*tile;L=chart;gl_Position=projectionMatrix*viewMatrix*vec4(position*vec3(1.,flip,1.),1.);}`;
+const VERTEX=`attribute vec2 chart;varying vec3 P,N;varying vec2 U,L;uniform vec2 tile,door;uniform float flip;
+ void main(){P=position;N=normal;
+  #ifdef DOOR
+   {vec2 q=P.xz-vec2(${HX},${-HY});P.xz=vec2(${HX},${-HY})+vec2(door.y*q.x+door.x*q.y,door.y*q.y-door.x*q.x);q=N.xz;N.xz=vec2(door.y*q.x+door.x*q.y,door.y*q.y-door.x*q.x);}
+  #endif
+  U=uv*tile;L=chart;gl_Position=projectionMatrix*viewMatrix*vec4(P*vec3(1.,flip,1.),1.);}`;
 const SURFACE=`varying vec3 P,N;varying vec2 U,L;
  uniform sampler2D map,lm,bump,glide;uniform samplerCube env;uniform vec3 tint,lo,hi,eye;uniform vec4 finish;uniform vec2 screen;uniform float film,shine,exposure,amb,fill,outside,relief,flip,spin;uniform float sw[${N}];
  ${FILM}
@@ -113,7 +120,7 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
 renderer.outputColorSpace=T.LinearSRGBColorSpace;renderer.autoClear=true;renderer.setClearColor(0x2f241c,1);
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,1,.04,80);scene.matrixWorldAutoUpdate=true;
-const shared={film:{value:0},shine:{value:0},exposure:{value:1},outside:{value:.12},flip:{value:1},spin:{value:0},screen:{value:new T.Vector2(1,1)},glide:{value:null},sw:{value:Array(N).fill(1)},day:{value:1},sun:{value:1}};
+const shared={film:{value:0},shine:{value:0},exposure:{value:1},outside:{value:.12},flip:{value:1},spin:{value:0},door:{value:new T.Vector2(Math.sin(84*Math.PI/180),Math.cos(84*Math.PI/180))},screen:{value:new T.Vector2(1,1)},glide:{value:null},sw:{value:Array(N).fill(1)},day:{value:1},sun:{value:1}};
 const none=new T.WebGLCubeRenderTarget(1,{type:T.HalfFloatType}).texture,probeCam=new T.CubeCamera(.05,60,new T.WebGLCubeRenderTarget(1));for(const c of probeCam.children)c.layers.set(5);
 const zones={};let lampBalls=[],cfg,maps={};
 
@@ -137,7 +144,7 @@ async function load(step){
   ...cfg.zones.split('').map(async k=>{
    const [mesh,light]=await Promise.all([file('mesh-'+k+'.bin').then(r=>new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b=>{tick();return b;}),file('light-'+k+'.bin').then(r=>r.arrayBuffer()).then(b=>{tick();return b;})]);
    const n=new DataView(light).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(new Uint8Array(light,4,n)));
-   zones[k]={key:k,...geometry(mesh),layers:Object.entries(head).map(([id,h])=>({id,...h,now:new T.Vector3(),blob:new Blob([new Uint8Array(light,4+n+h.at,h.size)],{type:'image/webp'})}))};
+   zones[k]={key:k,...geometry(mesh),layers:Object.entries(head).map(([id,h])=>({id,...h,door:k==='D'||k==='E',now:new T.Vector3(),blob:new Blob([new Uint8Array(light,4+n+h.at,h.size)],{type:'image/webp'})}))};
   })]);
  return view;
 }
@@ -149,25 +156,27 @@ const open=l=>l.job??=createImageBitmap(l.blob,{imageOrientation:'flipY',premult
 const KEY={A:9,B:10.5,C:9.5,D:12};
 const goal=new T.Vector3();
 function want(l){
- const d=shared.day.value;
- if(l.id==='sky')goal.set(.034+d*.966,.046+d*.954,.080+d*.92);
- else if(l.id==='sun')goal.setScalar(Math.max(0,d*1.15-.15));
- else goal.set(.94,1,1.16).multiplyScalar(shared.sw.value[+l.id]);
+ const d=shared.day.value,shut=l.id.endsWith('c'),id=shut?l.id.slice(0,-1):l.id;
+ if(id==='sky')goal.set(.034+d*.966,.046+d*.954,.080+d*.92);
+ else if(id==='sun')goal.setScalar(Math.max(0,d*1.15-.15));
+ else goal.set(.94,1,1.16).multiplyScalar(shared.sw.value[+id]);
+ if(l.door){const o=Math.round(ease(door.open)*12)/12;goal.multiplyScalar(shut?1-o:o);}   // the washroom and the leaf are lit differently with the door open and closed
  return goal;
 }
 function relight(z){
  const todo=z.layers.filter(l=>want(l).distanceToSquared(l.now)>1e-9||(!z.drawn&&goal.x>0));
  if(!todo.length&&z.drawn)return true;
  const wait=todo.filter(l=>!l.t);if(wait.length){if(!z.waiting){z.waiting=true;Promise.all(wait.map(open)).finally(()=>{z.waiting=false;wake();});}return false;}
- let less=false;const fresh=!z.drawn;renderer.autoClear=false;renderer.setRenderTarget(z.rt);
+ const fresh=!z.drawn;renderer.autoClear=false;renderer.setRenderTarget(z.rt);
  if(fresh){renderer.setClearColor(0,0);renderer.clear();renderer.setClearColor(0x2f241c,1);for(const l of z.layers)l.now.set(0,0,0);}
- for(const l of todo){want(l);if(goal.x<l.now.x-1e-6||goal.y<l.now.y-1e-6)less=true;sum.material.uniforms.w.value.copy(goal).sub(l.now).multiplyScalar(l.scale);sum.material.uniforms.t.value=l.t;renderer.render(flat,ortho);l.now.copy(goal);}
- renderer.setRenderTarget(null);renderer.autoClear=true;z.drawn=true;z.rev++;z.debt=fresh?false:z.debt||less;   // subtracting leaves rounding stains: add everything up again at rest
- z.mean=.004;for(const l of z.layers)z.mean+=(l.now.x+l.now.y+l.now.z)/3*l.mean;z.amb.value=z.mean;z.fill.value=z.mean*.07+.0030*(1-shared.day.value)*Math.max(0,1-z.mean/.0075);return true;
+ for(const l of todo){want(l);sum.material.uniforms.w.value.copy(goal).sub(l.now).multiplyScalar(l.scale);sum.material.uniforms.t.value=l.t;renderer.render(flat,ortho);l.now.copy(goal);}
+ renderer.setRenderTarget(null);renderer.autoClear=true;z.drawn=true;z.rev++;z.debt=!fresh;   // many small steps leave rounding stains: add everything up again at rest
+ z.mean=.004;for(const l of z.layers)z.mean+=(l.now.x+l.now.y+l.now.z)/3*l.mean;z.amb.value=z.mean;z.fill.value=z.mean*.07+.0030*Math.max(1-shared.day.value,z.key==='D'?1-door.open:0)*Math.max(0,1-z.mean/.0075);return true;
 }
-const stamp=()=>Object.values(zones).map(z=>z.rev).join('|');
+const stamp=()=>Object.values(zones).map(z=>z.rev).join('|')+'|'+(door.open>0);
 function shoot(cube,eye,layer){probeCam.renderTarget=cube;probeCam.position.copy(eye);for(const c of probeCam.children)c.layers.set(layer);probeCam.update(renderer,scene);}
 function reflect(z){
+ for(const q of Object.values(zones))for(const o of q.meshes)o.visible=true;
  const shine=shared.shine.value;shared.shine.value=0;shared.film.value=2;z.env.value=none;if(z.key==='B')silver.env.value=none;
  shoot(z.cube,z.eye.value,z.key==='B'?6:5);if(z.key==='B')shoot(silver.cube,silver.eye.value,5);
  shared.film.value=0;shared.shine.value=shine;z.env.value=z.cube.texture;if(z.key==='B')silver.env.value=silver.cube.texture;z.probe=stamp();
@@ -180,25 +189,28 @@ function lights(dt,rest){
  const z=zones[here()],aim=KEY[z.key]*(.80+.20*shared.day.value)*Math.pow(Math.max(z.mean,.006)/.1,-.50);
  if(!level)level=aim;else{const d=Math.log(aim/level);level=Math.abs(d)<.012?aim:level*Math.exp(d*(1-Math.exp(-dt*4)));busy||=level!==aim;}
  shared.exposure.value=level;
- if(rest&&!busy){const due=list.filter(z=>z.probe!==stamp());if(due.length){reflect(due[0]);shared.shine.value=1;busy=due.length>1;}}
+ if(rest&&!busy){const due=list.filter(z=>z.key!=='E'&&z.probe!==stamp());if(due.length){reflect(due[0]);shared.shine.value=1;busy=due.length>1;}}
  return busy;
 }
 function build(viewMap){
  const size=small?1024:2048;
  silver={env:{value:none},eye:{value:EYES.M},cube:new T.WebGLCubeRenderTarget(CUBE,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})};
  for(const z of Object.values(zones)){
-  Object.assign(z,{rt:new T.WebGLRenderTarget(size,size,{type:T.HalfFloatType,depthBuffer:false,generateMipmaps:false}),amb:{value:.2},fill:{value:0},env:{value:none},eye:{value:EYES[z.key]},rev:0,drawn:false,meshes:[],mean:.1,cube:new T.WebGLCubeRenderTarget(CUBE,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})});
+  const n=z.key==='E'?size/2:size;Object.assign(z,{rt:new T.WebGLRenderTarget(n,n,{type:T.HalfFloatType,depthBuffer:false,generateMipmaps:false}),amb:{value:.2},fill:{value:0},env:{value:none},eye:{value:EYES[z.key]},rev:0,drawn:false,meshes:[],mean:.1,cube:new T.WebGLCubeRenderTarget(CUBE,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})});
+ }
+ zones.E.env=zones.B.env;zones.E.eye=zones.B.eye;   // the leaf reflects the hall
+ for(const z of Object.values(zones)){
   for(const h of z.parts){
-   const k=h.finish,[hex,map,ru,rv,rough,metal,sheen,f0,gain]=cfg.finishes[k],D={};if(map)D.MAPPED=1;if(sheen)D.SHEEN=1;if(cfg.matte.includes(k)||sheen>.3)D.MATTE=1;if(cfg.leafy.includes(k))D.LEAFY=1;if(map&&cfg.relief[map])D.RELIEF=1;if(cfg.lime.includes(k))D.LIME=1;if(cfg.mirror.includes(k))D.FLOOR=1;const own=k==='mirror'&&z.key==='B'?silver:z,room=BOX[z.key]||HALL;if(k==='glass')D.GLASS=1;if(h.circuit>=0){D.CIRCUIT=h.circuit;if(k==='opal')D.OPAL=1;}
+   const k=h.finish,[hex,map,ru,rv,rough,metal,sheen,f0,gain]=cfg.finishes[k],D={};if(map)D.MAPPED=1;if(sheen)D.SHEEN=1;if(cfg.matte.includes(k)||sheen>.3)D.MATTE=1;if(cfg.leafy.includes(k))D.LEAFY=1;if(map&&cfg.relief[map])D.RELIEF=1;if(z.key==='E')D.DOOR=1;if(cfg.lime.includes(k))D.LIME=1;if(cfg.mirror.includes(k))D.FLOOR=1;const own=k==='mirror'&&z.key==='B'?silver:z,room=BOX[z.key]||HALL;if(k==='glass')D.GLASS=1;if(h.circuit>=0){D.CIRCUIT=h.circuit;if(k==='opal')D.OPAL=1;}
    const m=new T.ShaderMaterial({defines:D,vertexShader:VERTEX,fragmentShader:SURFACE,side:cfg.two.includes(k)||k==='glass'?T.DoubleSide:T.FrontSide,alphaToCoverage:!!D.LEAFY,
-    uniforms:{film:shared.film,shine:shared.shine,exposure:shared.exposure,outside:shared.outside,sw:shared.sw,lm:{value:z.rt.texture},amb:z.amb,fill:z.fill,env:own.env,lo:{value:room[0]},hi:{value:room[1]},eye:own.eye,flip:shared.flip,spin:shared.spin,screen:shared.screen,glide:shared.glide,bump:{value:D.RELIEF?maps[map+'_n']:null},relief:{value:map?cfg.relief[map]||1:1},map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
+    uniforms:{film:shared.film,shine:shared.shine,exposure:shared.exposure,outside:shared.outside,sw:shared.sw,lm:{value:z.rt.texture},amb:z.amb,fill:z.fill,env:own.env,lo:{value:room[0]},hi:{value:room[1]},eye:own.eye,flip:shared.flip,door:shared.door,spin:shared.spin,screen:shared.screen,glide:shared.glide,bump:{value:D.RELIEF?maps[map+'_n']:null},relief:{value:map?cfg.relief[map]||1:1},map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
    if(k==='glass'){m.transparent=true;m.depthWrite=false;}
-   const o=new T.Mesh(h.g,m);o.name=z.key+'_'+k;o.matrixAutoUpdate=false;o.frustumCulled=true;if(k==='glass')o.renderOrder=5;else{o.layers.enable(5);if(SHELL.has(k))o.layers.enable(6);if(!D.FLOOR&&!TINY.test(k)&&k!=='deck')o.layers.enable(7);}z.meshes.push(o);scene.add(o);
+   const o=new T.Mesh(h.g,m);o.name=z.key+'_'+k;o.matrixAutoUpdate=false;o.frustumCulled=z.key!=='E';if(k==='glass')o.renderOrder=5;else{o.layers.enable(5);if(SHELL.has(k))o.layers.enable(6);if(!D.FLOOR&&!TINY.test(k)&&k!=='deck')o.layers.enable(7);}z.meshes.push(o);scene.add(o);
   }
   for(const [c,l] of Object.entries(z.lamps))for(const [x,y,q,r] of l)lampBalls.push({c:+c,p:new T.Vector3(x,y,q),r});
  }
  // the sea and the promenade, by direction only: no parallax, like a real distance
- const sky=new T.Mesh(new T.SphereGeometry(60,48,24),new T.ShaderMaterial({side:T.DoubleSide,depthWrite:false,uniforms:{film:shared.film,flip:shared.flip,day:shared.day,view:{value:viewMap},power:{value:zones.B.layers.find(l=>l.id==='sky').power*4.2}},vertexShader:'varying vec3 D;uniform float flip;void main(){D=position;vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position*vec3(1.,flip,1.),1.);gl_Position=p.xyww;}',
+ sky=new T.Mesh(new T.SphereGeometry(60,48,24),new T.ShaderMaterial({side:T.DoubleSide,depthWrite:false,uniforms:{film:shared.film,flip:shared.flip,day:shared.day,view:{value:viewMap},power:{value:zones.B.layers.find(l=>l.id==='sky').power*4.2}},vertexShader:'varying vec3 D;uniform float flip;void main(){D=position;vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position*vec3(1.,flip,1.),1.);gl_Position=p.xyww;}',
   fragmentShader:`varying vec3 D;uniform sampler2D view;uniform float film,day,power,flip;${FILM}
   void main(){vec3 d=normalize(D);vec2 q=vec2(.5+atan(d.x,d.z)/3.14159265,.5+asin(clamp(d.y,-1.,1.))/1.22173);
    vec3 c=texture2D(view,vec2(q.x,clamp(q.y,.002,.998))).rgb;
@@ -229,19 +241,29 @@ function solve(){
   for(const [a,b,c,d] of BLOCK){const qx=Math.max(a,Math.min(b,pos.x)),qy=Math.max(c,Math.min(d,pos.y)),dx=pos.x-qx,dy=pos.y-qy,l=Math.hypot(dx,dy);
    if(l>=R)continue;if(l>1e-6){pos.x=qx+dx/l*R;pos.y=qy+dy/l*R;}else{const m=[pos.x-a,b-pos.x,pos.y-c,d-pos.y],i=m.indexOf(Math.min(...m));if(i===0)pos.x=a-R;if(i===1)pos.x=b+R;if(i===2)pos.y=c-R;if(i===3)pos.y=d+R;}}
   for(const [x,y,r] of ROUND){const dx=pos.x-x,dy=pos.y-y,l=Math.hypot(dx,dy)||1e-4,q=r+R-.06;if(l<q){pos.x=x+dx/l*q;pos.y=y+dy/l*q;}}
+  {const a=ease(door.open)*SWING;for(let i=0;i<7;i++){const s=.08+i*.158,x=HX-Math.cos(a)*s,y=HY+.02+Math.sin(a)*s,dx=pos.x-x,dy=pos.y-y,l=Math.hypot(dx,dy)||1e-4;if(l<R+.04){pos.x=x+dx/l*(R+.04);pos.y=y+dy/l*(R+.04);}}}
   pos.x=Math.max(.32,Math.min(15.68,pos.x));pos.y=Math.max(.36,Math.min(9.66,pos.y));}
 }
 const keys=new Set(),stick={x:0,y:0};
-addEventListener('keydown',e=>{if(e.target.closest?.('dialog'))return;keys.add(e.code);if(/Arrow|Space/.test(e.code))e.preventDefault();wake();});
+addEventListener('keydown',e=>{if(e.target.closest?.('dialog'))return;keys.add(e.code);if(e.code==='KeyE'&&!e.repeat&&!knob.hidden)swing();if(/Arrow|Space/.test(e.code))e.preventDefault();wake();});
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 let drag=null;const ray=new T.Raycaster();
 canvas.addEventListener('pointerdown',e=>{if(drag)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,far:0};canvas.setPointerCapture(e.pointerId);});
-canvas.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const k=(e.pointerType==='touch'?2.6:2)/innerHeight,dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.far+=Math.abs(dx)+Math.abs(dy);yaw-=dx*k;pitch=Math.max(-1.2,Math.min(1.2,pitch+dy*k));drag.x=e.clientX;drag.y=e.clientY;wake();});
+canvas.addEventListener('pointermove',e=>{if(!drag&&e.pointerType==='mouse')canvas.style.cursor=atDoor(e)?'pointer':'';if(!drag||drag.id!==e.pointerId)return;const k=(e.pointerType==='touch'?2.6:2)/innerHeight,dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.far+=Math.abs(dx)+Math.abs(dy);yaw+=dx*k;pitch=Math.max(-1.2,Math.min(1.2,pitch-dy*k));drag.x=e.clientX;drag.y=e.clientY;wake();});
 canvas.addEventListener('pointerup',e=>{if(drag?.id!==e.pointerId)return;if(drag.far<7)tap(e);drag=null;});canvas.addEventListener('pointercancel',()=>{drag=null;});
+function atDoor(e){   // does this point of the screen lie on the leaf
+ if(Math.hypot(pos.x-13.5,pos.y-HY)>4.5)return false;
+ ray.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);const a=ease(door.open)*SWING,dx=-Math.cos(a),dz=-Math.sin(a),o=ray.ray.origin,r=ray.ray.direction,den=r.x*dz-r.z*dx;if(Math.abs(den)<1e-5)return false;
+ const t=((HX-o.x)*dz-(-HY-o.z)*dx)/den,x=o.x+r.x*t,y=o.y+r.y*t,z=o.z+r.z*t,s=(x-HX)*dx+(z+HY)*dz;return t>0&&t<4.5&&s>0&&s<LEAF&&y>0&&y<2.27;
+}
+const knob=$('#door');
+function swing(){door.goal=door.goal?0:1;knob.textContent=door.goal?'Закрыть дверь':'Открыть дверь';wake();}
+knob.onpointerup=e=>{if(e.pointerType==='touch'){const b=knob.getBoundingClientRect();if(e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom)swing();}};   // right after a swipe the browser may drop the click
+knob.onclick=e=>{if(e.pointerType!=='touch')swing();};
 function tap(e){   // a click on a lamp switches its line
  ray.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);let best=null,far=12;
  for(const l of lampBalls){if(l.r<.04)continue;const d=ray.ray.distanceToPoint(l.p),q=l.p.distanceTo(camera.position);if(d<l.r+.012*q&&q<far){far=q;best=l;}}
- if(best)toggle(best.c);
+ if(best)toggle(best.c);else if(atDoor(e))swing();
 }
 const st=$('#stick'),nub=st.firstElementChild;let sid=null;
 function stir(e){const r=st.getBoundingClientRect(),q=r.width/2;let x=(e.clientX-r.left-q)/q,y=(e.clientY-r.top-q)/q;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l;}stick.x=x;stick.y=y;nub.style.transform=`translate(${x*32}px,${y*32}px)`;wake();}
@@ -262,9 +284,11 @@ $('#help').onclick=()=>$('#dlg').showModal();$('#close').onclick=()=>$('#dlg').c
 // The floor mirrors the real room: the scene is drawn once more upside down at low resolution and blurred by the floor's roughness.
 const glide=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});shared.glide.value=glide.texture;
 const upside=new T.Matrix4().makeScale(1,-1,1),upright=new T.Matrix4();
+let sky,sealed=false;   // sealed: in the washroom behind the closed door, where no sky may leak in along the walls
 function mirror(){
+ sky.visible=!sealed;
  const list=[];for(const z of Object.values(zones))for(const o of z.meshes)if(o.layers.isEnabled(7)){o.matrixWorld.copy(upside);o.matrixWorldAutoUpdate=false;list.push(o);}
- shared.flip.value=-1;shared.film.value=2;const m=camera.layers.mask;camera.layers.set(7);renderer.setRenderTarget(glide);renderer.render(scene,camera);renderer.setRenderTarget(null);camera.layers.mask=m;shared.flip.value=1;shared.film.value=0;for(const o of list)o.matrixWorld.copy(upright);
+ shared.flip.value=-1;shared.film.value=2;const m=camera.layers.mask;camera.layers.set(7);renderer.setRenderTarget(glide);renderer.render(scene,camera);renderer.setRenderTarget(null);camera.layers.mask=m;sky.visible=true;shared.flip.value=1;shared.film.value=0;for(const o of list)o.matrixWorld.copy(upright);
 }
 // Picture finish: soft glow of bright things; at rest several shifted frames are averaged, so leaves and thin lines become smooth.
 const post=new T.Scene(),quad=new T.Mesh(new T.PlaneGeometry(2,2));quad.frustumCulled=false;post.add(quad);
@@ -303,13 +327,15 @@ function frame(t){
  if(go){if(l>1){fx/=l;fy/=l;}const v=(k('ShiftLeft','ShiftRight')?2.6:1.45)*dt,s=Math.sin(yaw),c=Math.cos(yaw);pos.x+=(s*fy+c*fx)*v;pos.y+=(c*fy-s*fx)*v;yaw+=turn*1.7*dt;solve();mark();awake=true;}
  const active=go||!!drag;if(active)moving=t;
  if(shared.day.value!==dayGoal){const d=dayGoal-shared.day.value;shared.day.value=Math.abs(d)<.02?dayGoal:shared.day.value+Math.sign(d)*Math.min(Math.abs(d),dt*1.3);awake=true;}
+ if(door.open!==door.goal){const s=Math.sign(door.goal-door.open);door.open=Math.max(0,Math.min(1,door.open+s*dt/1.1));if(Math.abs(door.goal-door.open)<1e-4)door.open=door.goal;solve();awake=true;}
  if(!awake)return;
+ const a=(1-ease(door.open))*SWING;shared.door.value.set(Math.sin(a),Math.cos(a));knob.hidden=Math.hypot(pos.x-13.5,pos.y-HY)>2.6;
  // a weak graphics card gets a coarser picture while moving, the sharp one comes back at rest
  if(active&&raw<200){raw>25?slow++:raw<19&&fast++;if(slow>14&&ratio>.55){ratio*=.82;slow=fast=0;resize();}else if(slow+fast>90)slow=fast=0;}
  awake=false;
  camera.position.set(pos.x,1.52,-pos.y);camera.rotation.set(pitch,-yaw,0,'YXZ');camera.updateMatrixWorld();
- const inside=pos.y>6.5&&pos.x>12.06,near=inside||pos.x>9.5&&pos.y<6.5;for(const o of zones.D.meshes)o.visible=near;for(const k of 'AC')for(const o of zones[k].meshes)o.visible=!inside;
- const turning=shared.day.value!==dayGoal,busy=lights(dt,!turning&&t-moving>120);if(busy||active||turning)awake=true;
+ const inside=pos.y>6.5&&pos.x>12.06,ajar=door.open>0||door.goal>0;sealed=inside&&!ajar;const near=inside||ajar&&pos.x>9.5&&pos.y<6.5;for(const o of zones.D.meshes)o.visible=near;for(const k of 'ABC')for(const o of zones[k].meshes)o.visible=!inside||k==='B'&&(ajar||FRAME.has(o.name));
+ const turning=shared.day.value!==dayGoal||door.open!==door.goal,busy=lights(dt,!turning&&t-moving>120);if(busy||active||turning)awake=true;
  if(ratio<1&&!active&&t-moving>350&&!sharp){const q=ratio;ratio=1;resize();ratio=q;sharp=true;}
  if(sharp&&active){sharp=false;resize();}
  const rest=!busy&&!active&&!turning&&t-moving>400;paint(rest);
@@ -319,14 +345,14 @@ let sharp=false;
 (async()=>{
  const view=await load(p=>{$('#prog').value=p*.9;});build(view);$('#stage').textContent='Включаю свет…';resize();put(...SPOTS[0].slice(1));mark();sync();
  for(const z of Object.values(zones))while(!relight(z))await Promise.all(z.layers.map(l=>l.job).filter(Boolean));
- lights(0,false);for(const z of Object.values(zones))reflect(z);shared.shine.value=1;   // exposure first: lamps in the reflections depend on it
- $('#prog').value=1;await renderer.compileAsync?.(scene,camera);requestAnimationFrame(t=>{last=t;frame(t);$('#boot').hidden=true;window.__ready=true;});
+ lights(0,false);for(const z of Object.values(zones))if(z.key!=='E')reflect(z);shared.shine.value=1;   // exposure first: lamps in the reflections depend on it
+ $('#prog').value=1;await renderer.compileAsync?.(scene,camera);requestAnimationFrame(t=>{last=t;frame(t);$('#boot').hidden=true;window.__ready=true;for(const k of 'DE')zones[k].layers.forEach(open);});
 })().catch(e=>{$('#stage').textContent='Тур не загрузился. '+e.message;console.error(e);});
 // used by source/shot.cjs
-window.__shot=async(x,y,a,b,day,sw)=>{shared.day.value=dayGoal=day;shared.sw.value=[0,...sw];sync();put(x,y,a,b);level=0;moving=0;for(let i=0;i<90;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));if(i>12&&Object.values(zones).every(z=>z.drawn&&!z.debt&&!z.waiting&&z.probe===stamp()))break;}still=0;for(let i=0;i<60&&still<STILL;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));}};
+window.__shot=async(x,y,a,b,day,sw,ajar=0)=>{door.open=door.goal=ajar;knob.textContent=ajar?'Закрыть дверь':'Открыть дверь';shared.day.value=dayGoal=day;shared.sw.value=[0,...sw];sync();put(x,y,a,b);level=0;moving=0;for(let i=0;i<90;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));if(i>12&&Object.values(zones).every(z=>z.drawn&&!z.debt&&!z.waiting&&(z.key==='E'||z.probe===stamp())))break;}still=0;for(let i=0;i<60&&still<STILL;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));}};
 window.__spots=SPOTS;window.__info=()=>({...renderer.info.render,means:Object.values(zones).map(z=>+z.mean.toFixed(3)),level:+level.toFixed(2),ratio});
 // used by source/check.cjs
-window.__pos=()=>[pos.x,pos.y];window.__lit=c=>shared.sw.value[c];
+window.__pos=()=>[pos.x,pos.y];window.__look=()=>[yaw,pitch];window.__door=()=>door.open;window.__view=(a,b)=>{yaw=a;pitch=b;wake();};window.__lit=c=>shared.sw.value[c];
 window.__lampxy=c=>{let r=null;for(const l of lampBalls)if(l.c===c&&l.r>.04){const v=l.p.clone().project(camera);if(v.z<1&&Math.abs(v.x)<.9&&Math.abs(v.y)<.75)r=[(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];}return r;};
 window.__walk=(a,s,n)=>{for(let i=0;i<n;i++){pos.x+=Math.sin(a)*s;pos.y+=Math.cos(a)*s;solve();}};
 window.__free=()=>BLOCK.every(([a,b,c,d])=>!(pos.x>a+.02&&pos.x<b-.02&&pos.y>c+.02&&pos.y<d-.02))&&ROUND.every(([x,y,r])=>Math.hypot(pos.x-x,pos.y-y)>r*.6);

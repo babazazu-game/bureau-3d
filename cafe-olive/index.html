@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#2f241c">
 <title>Кофейня «Олива» · 3D-тур</title>
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=3">
 <script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
 <link rel="modulepreload" href="vendor/three.js">
 <link rel="icon" href="data:,">
@@ -29,17 +29,18 @@
   <button id="all">Выключить все лампы</button>
 </section>
 <div id="stick"><span></span></div>
-<div class="guide"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ходьба <i></i> тяните мышью для обзора</div>
+<div class="guide"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ходьба <i></i> ведите мышью для обзора</div>
+<button id="door" class="glass" hidden>Открыть дверь</button>
 <nav id="spots"></nav>
 <dialog id="dlg"><button id="close" aria-label="Закрыть">✕</button><h2>Как гулять</h2>
   <div id="content">
     <p><b>Телефон:</b> левый круг двигает вперёд и в стороны, свайп по экрану поворачивает взгляд.</p>
-    <p><b>Компьютер:</b> W A S D или стрелки, тяните мышью, чтобы осмотреться. Shift ускоряет шаг.</p>
-    <p>Кнопки внизу переносят в нужную зону. Лампочка наверху открывает свет: день, вечер и каждую группу ламп. Можно нажать и на саму лампу.</p>
+    <p><b>Компьютер:</b> W A S D или стрелки, ведите мышью с нажатой кнопкой, чтобы осмотреться. Shift ускоряет шаг.</p>
+    <p>Кнопки внизу переносят в нужную зону. Лампочка наверху открывает свет: день, вечер и каждую группу ламп. Можно нажать и на саму лампу. Дверь в туалет открывается нажатием на неё, кнопкой рядом или клавишей E.</p>
     <p class="fine">Кофейня «Олива» придумана для демонстрации. Свет рассчитан заранее в Blender Cycles.</p>
   </div>
 </dialog>
 <div id="boot"><div class="intro">Олива</div><div id="stage">Загружаю кофейню…</div><progress id="prog" max="1" value="0"></progress></div>
-<script type="module" src="cafe.js?v=1"></script>
+<script type="module" src="cafe.js?v=3"></script>
 </body>
 </html>
