@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2f241c">
+<title>Кофейня «Олива» · 3D-тур</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css?v=1">
+<script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
+<link rel="modulepreload" href="vendor/three.js">
+<link rel="icon" href="data:,">
+<link rel="license" href="NOTICE.txt">
+</head>
+<body>
+<canvas id="scene" aria-label="Прогулка по кофейне"></canvas>
+<div class="vignette"></div>
+<header>
+  <div class="brand"><div><strong>Олива</strong><small>кофейня у моря · 3D-тур</small></div></div>
+  <div class="tools glass">
+    <button id="lamp" aria-label="Свет" title="Свет" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/></svg></button>
+    <button id="help" aria-label="Управление" title="Управление"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.5M12 17h.01"/></svg></button>
+    <button id="expand" aria-label="Во весь экран" title="Во весь экран"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</header>
+<section id="light" class="glass" hidden aria-label="Свет">
+  <div class="seg"><button id="day" class="active">День</button><button id="eve">Вечер</button></div>
+  <div id="lines"></div>
+  <button id="all">Выключить все лампы</button>
+</section>
+<div id="stick"><span></span></div>
+<div class="guide"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ходьба <i></i> тяните мышью для обзора</div>
+<nav id="spots"></nav>
+<dialog id="dlg"><button id="close" aria-label="Закрыть">✕</button><h2>Как гулять</h2>
+  <div id="content">
+    <p><b>Телефон:</b> левый круг двигает вперёд и в стороны, свайп по экрану поворачивает взгляд.</p>
+    <p><b>Компьютер:</b> W A S D или стрелки, тяните мышью, чтобы осмотреться. Shift ускоряет шаг.</p>
+    <p>Кнопки внизу переносят в нужную зону. Лампочка наверху открывает свет: день, вечер и каждую группу ламп. Можно нажать и на саму лампу.</p>
+    <p class="fine">Кофейня «Олива» придумана для демонстрации. Свет рассчитан заранее в Blender Cycles.</p>
+  </div>
+</dialog>
+<div id="boot"><div class="intro">Олива</div><div id="stage">Загружаю кофейню…</div><progress id="prog" max="1" value="0"></progress></div>
+<script type="module" src="cafe.js?v=1"></script>
+</body>
+</html>
