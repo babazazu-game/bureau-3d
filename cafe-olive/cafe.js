@@ -26,7 +26,7 @@ const FILM=/* glsl */`
   const mat3 B=mat3(1.196879005,-.052896852,-.052971636,-.098020881,1.15190313,-.09804345,-.099029744,-.098961177,1.151073673);
   vec3 x=clamp((log2(max(A*c,vec3(1e-6)))+12.47393)/16.5,0.,1.),y=x*x,z=y*y;
   x=15.5*z*y-40.14*z*x+31.96*z-6.868*y*x+.4298*y+.1191*x-.00232;
-  x=pow(max(x,0.),vec3(1.24));x=mix(vec3(dot(x,vec3(.2126,.7152,.0722))),x,1.10);
+  x=pow(max(x,0.),vec3(1.08));x=mix(vec3(dot(x,vec3(.2126,.7152,.0722))),x,1.10);
   return clamp(B*x,0.,1.);
  }
  vec3 grain(vec3 c){return c+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;}`;
@@ -120,7 +120,7 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
 renderer.outputColorSpace=T.LinearSRGBColorSpace;renderer.autoClear=true;renderer.setClearColor(0x2f241c,1);
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,1,.04,80);scene.matrixWorldAutoUpdate=true;
-const shared={film:{value:0},shine:{value:0},exposure:{value:1},outside:{value:.12},flip:{value:1},spin:{value:0},door:{value:new T.Vector2(Math.sin(84*Math.PI/180),Math.cos(84*Math.PI/180))},screen:{value:new T.Vector2(1,1)},glide:{value:null},sw:{value:Array(N).fill(1)},day:{value:1},sun:{value:1}};
+const shared={film:{value:0},shine:{value:0},exposure:{value:1},outside:{value:.085},flip:{value:1},spin:{value:0},door:{value:new T.Vector2(Math.sin(84*Math.PI/180),Math.cos(84*Math.PI/180))},screen:{value:new T.Vector2(1,1)},glide:{value:null},sw:{value:Array(N).fill(1)},day:{value:1},sun:{value:1}};
 const none=new T.WebGLCubeRenderTarget(1,{type:T.HalfFloatType}).texture,probeCam=new T.CubeCamera(.05,60,new T.WebGLCubeRenderTarget(1));for(const c of probeCam.children)c.layers.set(5);
 const zones={};let lampBalls=[],cfg,maps={};
 
@@ -153,7 +153,7 @@ const sum=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:fa
  uniforms:{w:{value:new T.Vector3()},t:{value:null}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 u;uniform vec3 w;uniform sampler2D t;void main(){vec3 c=texture2D(t,u).rgb;gl_FragColor=vec4(c*c*c*w,0.);}'}));
 sum.frustumCulled=false;const flat=new T.Scene();flat.add(sum);const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
 const open=l=>l.job??=createImageBitmap(l.blob,{imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none',...(small?{resizeWidth:/^s/.test(l.id)?1024:512,resizeHeight:/^s/.test(l.id)?1024:512,resizeQuality:'medium'}:{})}).then(b=>{const t=new T.Texture(b);t.flipY=false;t.generateMipmaps=false;t.minFilter=T.LinearFilter;t.needsUpdate=true;l.t=t;});
-const KEY={A:9,B:10.5,C:9.5,D:12};
+const KEY={A:17.5,B:16.5,C:17,D:30};   // how bright each zone reads; the owner found 9..12 too dark
 const goal=new T.Vector3();
 function want(l){
  const d=shared.day.value,shut=l.id.endsWith('c'),id=shut?l.id.slice(0,-1):l.id;
@@ -171,7 +171,7 @@ function relight(z){
  if(fresh){renderer.setClearColor(0,0);renderer.clear();renderer.setClearColor(0x2f241c,1);for(const l of z.layers)l.now.set(0,0,0);}
  for(const l of todo){want(l);sum.material.uniforms.w.value.copy(goal).sub(l.now).multiplyScalar(l.scale);sum.material.uniforms.t.value=l.t;renderer.render(flat,ortho);l.now.copy(goal);}
  renderer.setRenderTarget(null);renderer.autoClear=true;z.drawn=true;z.rev++;z.debt=!fresh;   // many small steps leave rounding stains: add everything up again at rest
- z.mean=.004;for(const l of z.layers)z.mean+=(l.now.x+l.now.y+l.now.z)/3*l.mean;z.amb.value=z.mean;z.fill.value=z.mean*.07+.0030*Math.max(1-shared.day.value,z.key==='D'?1-door.open:0)*Math.max(0,1-z.mean/.0075);return true;
+ z.mean=.004;for(const l of z.layers)z.mean+=(l.now.x+l.now.y+l.now.z)/3*l.mean;z.amb.value=z.mean;z.fill.value=z.mean*(z.key==='D'?.16:.12)+.0030*Math.max(1-shared.day.value,z.key==='D'?1-door.open:0)*Math.max(0,1-z.mean/.0075);return true;
 }
 const stamp=()=>Object.values(zones).map(z=>z.rev).join('|')+'|'+(door.open>0);
 function shoot(cube,eye,layer){probeCam.renderTarget=cube;probeCam.position.copy(eye);for(const c of probeCam.children)c.layers.set(layer);probeCam.update(renderer,scene);}
@@ -298,7 +298,7 @@ const PASS={
  add:pass('uniform sampler2D t;uniform float k;void main(){gl_FragColor=vec4(texture2D(t,u).rgb,k);}',{t:{value:null},k:{value:1}},{transparent:true,blending:T.NormalBlending}),
  bright:pass('uniform sampler2D t;uniform vec2 d;void main(){vec3 s=vec3(0.);for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 c=texture2D(t,u+(vec2(x,y)-.5)*d).rgb;float m=max(c.r,max(c.g,c.b));s+=c*smoothstep(.72,1.,m);}gl_FragColor=vec4(s*.25,1.);}',{t:{value:null},d:{value:new T.Vector2()}}),
  blur:pass('uniform sampler2D t;uniform vec2 d;void main(){vec3 s=texture2D(t,u).rgb*.227;s+=(texture2D(t,u+d*1.385).rgb+texture2D(t,u-d*1.385).rgb)*.316;s+=(texture2D(t,u+d*3.23).rgb+texture2D(t,u-d*3.23).rgb)*.0703;gl_FragColor=vec4(s,1.);}',{t:{value:null},d:{value:new T.Vector2()}}),
- out:pass('uniform sampler2D t,a,b;uniform float whole;void main(){vec3 g=texture2D(a,u).rgb*.10+texture2D(b,u).rgb*.20;vec2 q=u-.5;float v=dot(q,q);gl_FragColor=whole>.5?vec4((texture2D(t,u).rgb+g)*(1.-.34*v),1.):vec4(g,.34*v);}',{t:{value:null},a:{value:g1.texture},b:{value:g3.texture},whole:{value:0}},{transparent:true,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor}),
+ out:pass('uniform sampler2D t,a,b;uniform float whole;void main(){vec3 g=texture2D(a,u).rgb*.10+texture2D(b,u).rgb*.20;vec2 q=u-.5;float v=dot(q,q);gl_FragColor=whole>.5?vec4((texture2D(t,u).rgb+g)*(1.-.20*v),1.):vec4(g,.20*v);}',{t:{value:null},a:{value:g1.texture},b:{value:g3.texture},whole:{value:0}},{transparent:true,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor}),
 };
 function draw(p,to){quad.material=p;renderer.setRenderTarget(to);renderer.render(post,ortho);}
 function blur(a,b,x,y){PASS.blur.uniforms.t.value=a.texture;PASS.blur.uniforms.d.value.set(x,0);draw(PASS.blur,b);PASS.blur.uniforms.t.value=b.texture;PASS.blur.uniforms.d.value.set(0,y);draw(PASS.blur,a);}
