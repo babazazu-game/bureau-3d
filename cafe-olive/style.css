@@ -24,10 +24,7 @@ button svg,[data-icon] svg{width:21px;height:21px;display:block}
 nav{position:fixed;bottom:var(--safe);left:50%;transform:translateX(-50%);gap:4px;border-radius:38px;background:var(--paper);color:var(--ink);padding:6px;box-shadow:0 6px 32px #26160936;white-space:nowrap}
 nav button{font-size:14px;font-weight:550;border-radius:26px;height:46px;padding:0 18px}
 nav button:hover,#close:hover,#content button:hover{background:#eadfd4}
-#rooms,nav button.active{background:#47392e;color:white}
-#rooms{min-width:165px;gap:11px}
-#rooms:hover{background:#5d493b}
-#rooms span[data-icon] svg{width:15px}
+nav button.active{background:#47392e;color:white}
 .guide{position:fixed;left:30px;bottom:calc(var(--safe) + 13px);gap:4px;font-size:12px;text-shadow:0 1px 5px #150d02;pointer-events:none}
 kbd{padding:5px;min-width:25px;border-radius:6px;border:1px solid #fffc;text-align:center;background:#29170640;font:500 12px Arial}
 kbd:last-of-type{margin-right:6px}
@@ -61,24 +58,14 @@ progress{width:220px;height:4px;accent-color:#cf9c6e}
  .tools{gap:0;padding:3px}.tools button{width:34px;height:36px}
  button svg{width:18px;height:18px}
  nav{padding:5px;gap:0}nav button{font-size:13px;padding:0 12px;height:44px;gap:6px}
- #rooms{min-width:122px;gap:5px}
 }
-@media(max-width:380px){.brand svg,nav button:not(#rooms) svg{display:none}}
+@media(max-width:380px){.brand svg{display:none}}
 @media(max-height:520px){:root{--safe:10px}header{top:10px}#stick{bottom:24px}#use{bottom:32px}#tip{bottom:76px}}
 
 body.overview #stick, body.overview .guide, body.overview #use { display:none }
 body.overview #views { background:var(--copper); color:white }
 #content .view-option { display:grid; gap:2px; margin:3px 0 }
 #content .view-option span { font-size:13px }
-@media(max-width:530px) {
-  nav button:not(#rooms) svg { display:none }
-  nav button { padding:0 10px }
-  #rooms { min-width:0 }
-}
-@media(max-width:370px) {
-  nav button { padding:0 7px; font-size:12px }
-  #rooms svg:first-child { display:none }
-}
 
 #zoomPanel{display:none;position:fixed;bottom:calc(var(--safe) + 68px);left:50%;transform:translateX(-50%);padding:2px}
 body.overview #zoomPanel{display:flex}

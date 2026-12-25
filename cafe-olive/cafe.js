@@ -363,7 +363,7 @@ st.addEventListener('pointerdown',e=>{if(sid!==null)return;sid=e.pointerId;st.se
 for(const t of ['pointerup','pointercancel'])st.addEventListener(t,e=>{if(e.pointerId!==sid)return;sid=null;stick.x=stick.y=0;nub.style.transform='';});
 // ------------------------------------------------------------------ panels
 const SVG={cube:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',ruler:'M2 15L15 2l7 7L9 22zM6 11l3 3m1-7 3 3m1-7 3 3',
- pin:'M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
  moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',bulb:'M9 17c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8H9ZM10 21h4',up:'M5 15l7-7 7 7',x:'M6 6l12 12M6 18 18 6',help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.1',
  full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',reset:'M4 4v6h6m-6 0a8 8 0 1 1 2 8',hand:'M8 12V4a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v6a6 6 0 0 1-6 6h-2c-3 0-4-1-6-4l-3-5q-1-4 3-2l2 3'};
 const icon=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SVG[n]}"/></svg>`;
@@ -409,7 +409,7 @@ function select(id){
  if(measuring)$('#ruler').click();view=id;above=id==='doll'||id==='top';if(!above)inner=id;
  azimuth=id==='top'?(innerWidth<innerHeight?Math.PI/2:0):innerWidth>innerHeight?.36:1.25;elevation=id==='top'?Math.PI/2:.98;zoom=1;left=topOffset=0;drag=pinch=null;fingers.clear();
  if(above&&!dolls)dollMode();back=above?paper(0x92816f):DARK;renderer.setClearColor(back,1);dress();
- $('#views').classList.toggle('active',above);document.body.classList.toggle('overview',above);$('#room').textContent=above?'Места':ROOMS[place()][0];$('#use').hidden=true;modal.close();ratio=1;zoomAt(1);
+ $('#views').classList.toggle('active',above);document.body.classList.toggle('overview',above);$('#use').hidden=true;modal.close();ratio=1;zoomAt(1);
 }
 $('#views').onclick=()=>{if(!dolls)setTimeout(()=>{if(dolls)return;dollMode();for(const [o,,d] of dolls)o.material=d;renderer.compileAsync?.(scene,camera);for(const [o,m] of dolls)o.material=m;},60);   // ready by the time a view is chosen
  show('Вид кофейни');for(const [id,name,note] of VIEWS)row(name,note,id===view,()=>select(id)).classList.add('view-option');};
@@ -419,7 +419,6 @@ function zoomAt(v,x=.5,y=.5,u=left+x/zoom,w=topOffset+y/zoom){
 }
 $('#zoomIn').onclick=()=>zoomAt(zoom*1.35);$('#zoomOut').onclick=()=>zoomAt(zoom/1.35);$('#zoomReset').onclick=()=>zoomAt(1);
 function enter(k){if(above)select(inner);if(measuring)clearMeasure();put(...ROOMS[k].slice(2));modal.close();}
-$('#rooms').onclick=()=>{show('Перейти');for(const [k,r] of Object.entries(ROOMS))row(r[0],r[1]+' м²',!above&&k===place(),()=>enter(k));};
 $('#plan').onclick=()=>{
  show('План кофейни');const c=document.createElement('canvas'),S=70;c.width=17*S;c.height=11.2*S;const g=c.getContext('2d'),X=x=>(x+.5)*S,Y=y=>(10.6-y)*S,box=(a,b,d,e,f)=>{g.fillStyle=f;g.fillRect(X(a),Y(e),(b-a)*S,(e-d)*S);};
  const now=above?'':place(),tone=k=>k===now?'#ebceaf':'#ede6da';box(0,16,0,10,tone('B'));box(0,4.6,6.2,10,tone('A'));box(4.6,12,6.7,10,tone('C'));box(12,16,6.5,10,tone('D'));
@@ -493,7 +492,7 @@ function frame(t){
  if(shared.day.value!==dayGoal){const d=dayGoal-shared.day.value;shared.day.value=Math.abs(d)<.02?dayGoal:shared.day.value+Math.sign(d)*Math.min(Math.abs(d),dt*1.3);awake=true;}
  if(door.open!==door.goal){const s=Math.sign(door.goal-door.open);door.open=Math.max(0,Math.min(1,door.open+s*dt/1.1));if(Math.abs(door.goal-door.open)<1e-4)door.open=door.goal;solve();awake=true;}
  if(!awake)return;
- const a=(1-ease(door.open))*SWING;shared.door.value.set(Math.sin(a),Math.cos(a));if(!above&&$('#room').textContent!==ROOMS[place()][0])$('#room').textContent=ROOMS[place()][0];
+ const a=(1-ease(door.open))*SWING;shared.door.value.set(Math.sin(a),Math.cos(a));
  // a weak graphics card gets a coarser picture while moving, the sharp one comes back at rest
  if(active&&raw<200){raw>25?slow++:raw<19&&fast++;if(slow>14&&ratio>.55){ratio*=.82;slow=fast=0;resize();}else if(slow+fast>90)slow=fast=0;}
  awake=false;
@@ -520,7 +519,7 @@ window.__info=()=>({fov:camera.fov,...renderer.info.render,means:Object.values(z
 // used by source/check.cjs
 window.__pos=()=>[pos.x,pos.y];window.__look=()=>[yaw,pitch];window.__door=()=>door.open;window.__view=(a,b)=>{yaw=a;pitch=b;wake();};window.__lit=c=>shared.sw.value[c];
 window.__lamps=()=>lamps.map(l=>[l.name,l.group,l.zone]);window.__idle=()=>!mixing&&still>=STILL&&!awake;
-window.__put=put;window.__far=i=>lamps[i].boxes[0].distanceToPoint(camera.position);window.__probe=(x,y)=>{aimAt(x,y);return surface()?.distance;};window.__flick=flick;window.__loaded=()=>Object.keys(asked);window.__orbit=()=>[azimuth,elevation,zoom];window.__spin=a=>{azimuth+=a;wake();};window.__tapped=(x,y)=>{const t=target(x,y);if(!(t?.lamp>=0))return -1;const h=surface();return h&&h.distance<t.far-.3?-2:t.lamp;};
+window.__put=put;window.__place=()=>ROOMS[place()][0];window.__far=i=>lamps[i].boxes[0].distanceToPoint(camera.position);window.__probe=(x,y)=>{aimAt(x,y);return surface()?.distance;};window.__flick=flick;window.__loaded=()=>Object.keys(asked);window.__orbit=()=>[azimuth,elevation,zoom];window.__spin=a=>{azimuth+=a;wake();};window.__tapped=(x,y)=>{const t=target(x,y);if(!(t?.lamp>=0))return -1;const h=surface();return h&&h.distance<t.far-.3?-2:t.lamp;};
 window.__screen=(x,y,h=.4)=>{const v=new T.Vector3(x,h,-y).project(camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};window.__doorxy=()=>{const a=ease(door.open)*SWING;return __screen(HX-Math.cos(a)*.5,HY+Math.sin(a)*.5,1.2);};
 window.__lampxy=i=>{const v=lamps[i].boxes[0].getCenter(new T.Vector3()).project(camera);return v.z<1&&Math.abs(v.x)<.95&&Math.abs(v.y)<.9?[(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight]:null;};
 window.__walk=(a,s,n)=>{for(let i=0;i<n;i++){pos.x+=Math.sin(a)*s;pos.y+=Math.cos(a)*s;solve();}};
