@@ -1,5 +1,5 @@
 // Materials of the house, the ground, the plants and the sea.
-import {COMMON} from './light.js?v=2';
+import {COMMON} from './light.js?v=3';
 export const VERT=/* glsl */`precision highp float;precision highp int;
  in vec4 position;in vec4 n;
  #if defined(HOUSE)||defined(TRI)

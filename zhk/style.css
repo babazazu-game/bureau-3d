@@ -13,6 +13,8 @@ svg{width:21px;height:21px;display:block;flex:none}
 header{position:fixed;top:max(22px,env(safe-area-inset-top));left:28px;right:28px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
 header>*{pointer-events:auto}
 .brand{font-size:19px;letter-spacing:-.3px;font-weight:620;height:48px;text-shadow:0 1px 10px #06202c99}
+.brand b,.brand small{display:block}.brand b{font-weight:650}.brand small{font-size:13.5px;letter-spacing:0;font-weight:500;opacity:.94;margin-top:3px}
+.walking .brand{display:block;text-align:left;height:auto;text-shadow:0 1px 3px #06202ccc,0 1px 14px #06202ccc}
 .glass,#tip{color:#fff;background:#14262fc7;border:1px solid #ffffff2e;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:26px}
 .tools{display:flex;padding:4px;gap:2px}
 .tools button{width:40px;height:40px;border-radius:50%}
@@ -39,10 +41,11 @@ h2{margin:0 44px 14px 0;font-size:22px;letter-spacing:-.5px;line-height:1.2;text
 .cards{display:grid;gap:8px;margin-top:14px}
 .card{justify-content:flex-start;text-align:left;gap:14px;padding:11px;border-radius:16px;background:#f3efe8}
 .card:hover{background:#ebe4d9}
-.card .plan{width:104px;height:86px}
+.card .plan{width:112px;height:104px;padding:7px;border-radius:10px;background:#fff}
 .card span{display:grid;gap:2px}.card b{font-size:14.5px;font-weight:600}.card strong{font-size:19px;letter-spacing:-.3px}.card small{font-size:13px;color:#5b6a70;font-weight:450}
-.plan{width:100%;height:auto;max-height:34vh;margin:2px 0 12px;display:block}
+.plan{width:100%;height:auto;max-height:44vh;margin:4px 0 12px;display:block}
 .card .plan{margin:0;max-height:none}
+#panel .plan,#modal .plan{background:#fff;border-radius:12px;padding:10px}.cards .plan{padding:6px!important}
 .plan text{font-family:inherit}
 .back{height:36px;gap:4px;margin:0 0 8px -6px;color:var(--sea);font-size:14px}
 .lab{font-size:13px;color:#55666e;margin:4px 0 6px}
@@ -57,6 +60,8 @@ h2{margin:0 44px 14px 0;font-size:22px;letter-spacing:-.5px;line-height:1.2;text
 dialog{margin:auto;border:0;color:var(--ink);background:var(--paper);border-radius:24px;padding:26px;width:min(440px,94vw);max-height:88dvh;box-shadow:0 12px 44px #0418215c}
 dialog::backdrop{background:#06161e80}
 #content p{font-size:15px;line-height:1.5;margin:0 0 12px;color:#3d4f57}#content .plan{max-height:62vh}#content .note{font-size:13.5px;color:#66767d}
+#modal.sheet{width:min(980px,96vw)}#modal.sheet .plan{max-height:50vh}
+.legend{list-style:none;margin:12px 0;padding:0;columns:3;column-gap:28px;font-size:14px}.legend li{display:flex;align-items:center;gap:9px;padding:5px 0;border-bottom:1px solid #22333b1f;break-inside:avoid}.legend i{flex:none;width:21px;height:21px;border:1px solid;border-radius:50%;font-style:normal;font-weight:600;font-size:12px;line-height:19px;text-align:center}.legend span{flex:1}.legend b{font-weight:600;font-variant-numeric:tabular-nums}
 #boot{display:grid;place-content:center;justify-items:center;gap:14px;background:#16303b;z-index:9;transition:opacity .8s}
 #boot.gone{opacity:0;pointer-events:none}
 .intro{font-size:clamp(24px,5vw,34px);font-weight:680;letter-spacing:-1px}#stage{font-size:14.5px;color:#c7d8de;text-align:center;max-width:80vw}
@@ -69,6 +74,7 @@ progress{width:220px;height:4px;accent-color:#ffb968}
  #body{padding:18px 16px calc(20px + env(safe-area-inset-bottom))}
  body.picking #nav{display:none}
  #where{top:calc(max(14px,env(safe-area-inset-top)) + 54px)}
+ .walking .brand{font-size:16px}.walking .brand small{font-size:12.5px}.legend{columns:1}#modal.sheet{padding:20px 14px}#modal.sheet .plan{padding:4px;max-height:none}
  #labels span{font-size:11px;padding:3px 6px}
  #tip{white-space:normal;text-align:center;width:max-content;max-width:88vw}
 }

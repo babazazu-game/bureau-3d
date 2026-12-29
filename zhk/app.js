@@ -1,8 +1,9 @@
 // The house by the sea: turn it, choose a flat, open its floor, walk in and look out of the window.
 import * as T from 'three';
-import {sunAt,makeSky,prepare,rad} from './light.js?v=2';
-import * as SH from './shaders.js?v=2';
-const VER='2',$=s=>document.querySelector(s),canvas=$('#scene'),coarse=matchMedia('(pointer:coarse)').matches,small=coarse||innerWidth<760,ease=x=>x*x*(3-2*x),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+import {sunAt,makeSky,prepare,rad} from './light.js?v=3';
+import * as SH from './shaders.js?v=3';
+import {setPlan,planSVG,rooms} from './plans.js?v=3';
+const VER='3',$=s=>document.querySelector(s),canvas=$('#scene'),coarse=matchMedia('(pointer:coarse)').matches,small=coarse||innerWidth<760,ease=x=>x*x*(3-2*x),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance',stencil:false});
 if(!gl){$('#stage').textContent='Этот браузер не показывает 3D. Откройте страницу в свежем Chrome, Edge или Safari.';throw new Error('no webgl2');}
 const R=new T.WebGLRenderer({canvas,context:gl});R.outputColorSpace=T.LinearSRGBColorSpace;R.toneMapping=T.NoToneMapping;R.autoClear=false;R.info.autoReset=false;
@@ -20,7 +21,7 @@ const aniso=gl.getExtension('EXT_texture_filter_anisotropic');
 function wrapMode(target,w,mip=true){gl.texParameteri(target,gl.TEXTURE_WRAP_S,w);gl.texParameteri(target,gl.TEXTURE_WRAP_T,w);gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);if(mip&&aniso)gl.texParameterf(target,aniso.TEXTURE_MAX_ANISOTROPY_EXT,small?4:8);}
 const flatTex=(im,srgb,w,mip)=>wrap('2d',rawTexture(gl.TEXTURE_2D,()=>{gl.texImage2D(gl.TEXTURE_2D,0,srgb?gl.SRGB8_ALPHA8:gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,im);wrapMode(gl.TEXTURE_2D,w,mip);if(mip)gl.generateMipmap(gl.TEXTURE_2D);}));
 async function load(){
- total=34;plan=await get('plan.json','json');LS=await get('light.json','json');
+ total=34;plan=await get('plan.json','json');setPlan(plan);LS=await get('light.json','json');
  const TS=small?512:768,names='shell sandpanel white wood concrete ceiling screed plaster pave brickpave asphalt rubber grass sand steppe rock deck roof plain'.split(' ');
  const [bin,ims,leaves,sea,...lm]=await Promise.all([get('world.bin','arrayBuffer'),Promise.all(names.map(n=>picture(`tex/${n}.webp`,TS))),picture('tex/leaves.webp'),picture('tex/sea.webp'),...['ext','int','ground','extsun_0','extsun_1','intsun_0','intsun_1','intlamp'].map(n=>picture(`l-${n}.webp`))]);
  let b=bin;if(new Uint8Array(b,0,2)[0]===31)b=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -108,16 +109,7 @@ const filter={rooms:null,type:null,side:null};
 function face(){const sides=new Set(T_.filter(t=>(!filter.rooms||plan.flats[t].n===filter.rooms)&&(!filter.side||plan.flats[t].side===filter.side)).map(t=>plan.flats[t].side));auto=0;if(sides.size!==1)return;const w=sides.has('w');goal.yaw=w?-Math.PI/2+.55:Math.PI/2+.75;near2pi();}
 const match=f=>(!filter.rooms||plan.flats[f.t].n===filter.rooms)&&(!filter.type||f.t===filter.type)&&(!filter.side||plan.flats[f.t].side===filter.side);
 function paint(){const d=state.image.data,choosing=mode==='pick'&&!open;for(let id=1;id<=96;id++){const f=flatOf(id),on=choosing&&match(f)&&!SOLD(id);d[id*4]=on?255:0;d[id*4+1]=choosing&&sel&&sel.id===id?255:0;}state.needsUpdate=true;U.flatSel.value=open?(sel?T_.indexOf(sel.t)+1:0):choosing?1:0;}
-// draw the plan of a flat as a small picture
-function planSVG(t,big,mirror){const rs=plan.rooms.filter(r=>r[0]===t),by=plan.bays[t],xs=[...rs.map(r=>r[2]),...rs.map(r=>r[4])],ys=[...rs.map(r=>r[3]),...rs.map(r=>r[5])];let x0=Math.min(...xs)-.35,x1=Math.max(...xs)+.35,y0=Math.min(...ys)-.2,y1=Math.max(...ys)+.35;const w=by[0]==='w';if(w)x0=-plan.DEEP-.15;else x1=plan.D+plan.DEEP+.15;
- // sea on top of the picture for the western flats, the yard for the eastern ones
- const X=y=>mirror?y1-y:y-y0,Y=x=>w?x-x0:x1-x,rc=(a,b,c,d,s)=>`<rect x="${Math.min(X(b),X(d)).toFixed(2)}" y="${Math.min(Y(a),Y(c)).toFixed(2)}" width="${Math.abs(X(d)-X(b)).toFixed(2)}" height="${Math.abs(Y(c)-Y(a)).toFixed(2)}" ${s}/>`;
- let s=`<svg class="plan" viewBox="-.1 -.1 ${(y1-y0+.2).toFixed(2)} ${(x1-x0+.2).toFixed(2)}" role="img" aria-label="План квартиры">`;const W0=w?rc(0,y0+.2-.1,Math.max(...xs)+.1,y1-.35+.1,'fill="#3a454b"'):rc(Math.min(...xs)-.1,y0+.1,plan.D,y1-.25,'fill="#3a454b"');
- s+=W0+(w?rc(-plan.DEEP-.1,by[1]-.12,0,by[2]+.12,'fill="#3a454b"')+rc(-plan.DEEP,by[1],0,by[2],'fill="#dfe9ec"'):rc(plan.D,by[1]-.12,plan.D+plan.DEEP+.1,by[2]+.12,'fill="#3a454b"')+rc(plan.D,by[1],plan.D+plan.DEEP,by[2],'fill="#dfe9ec"'));
- for(const r of rs)s+=rc(r[2],r[3],r[4],r[5],`fill="${/Сан|Туал/.test(r[1])?'#e3edf0':/Прих|Корид|Гард/.test(r[1])?'#f3ece2':'#fffaf2'}"`);
- for(const o of plan.open){const mx=(o[1]+o[3])/2,my=(o[2]+o[4])/2,near=rs.some(r=>mx>r[2]-.4&&mx<r[4]+.4&&my>r[3]-.4&&my<r[5]+.4);if(near)s+=rc(o[1],o[2],o[3],o[4],`fill="${o[0]==='win'||o[0]==='slide'?'#7fb7cc':o[0]==='entry'?'#b5723c':'#fffaf2'}"`);}
- if(big)for(const r of rs){const a=(r[4]-r[2])*(r[5]-r[3]);if(a<2)continue;const cx=(X(r[3])+X(r[5]))/2,cy=(Y(r[2])+Y(r[4]))/2,wd=r[5]-r[3],fs=clamp(wd*.105,.22,.40);s+=`<text x="${cx.toFixed(2)}" y="${(cy-.05).toFixed(2)}" font-size="${fs.toFixed(2)}" text-anchor="middle" fill="#26343b">${wd<2.0?({Гардеробная:'Гард.',Санузел:'С/у',Туалет:'Туал.',Коридор:'Кор.'}[r[1]]||r[1]):r[1]}</text><text x="${cx.toFixed(2)}" y="${(cy+fs*1.05).toFixed(2)}" font-size="${fs.toFixed(2)}" text-anchor="middle" fill="#6b7a80">${a.toFixed(1).replace('.',',')}</text>`;}
- return s+'</svg>';}
+const mir=f=>f.s===1?plan.bays[f.t][0]==='w':plan.bays[f.t][0]==='e',about=f=>`Квартира ${NUM(f)} · ${f.k} этаж · ${f.s?'секция Б':'секция А'} · ${SIDE[plan.flats[f.t].side]}`;
 const ru=n=>String(n).replace('.',','),ROOMS={1:'1-комнатная',2:'2-комнатная',3:'3-комнатная'},SIDE={w:'на море',e:'во двор'};
 function panel(){
  const p=$('#panel'),b=$('#body');p.hidden=mode!=='pick';document.body.classList.toggle('picking',mode==='pick');if(mode!=='pick')return;
@@ -127,10 +119,10 @@ function panel(){
   <div class="cards">${list.map(t=>{const q=plan.flats[t];let free=0;for(let i=1;i<=96;i++){const f=flatOf(i);if(f.t===t&&!SOLD(i))free++;}return `<button class="card" data-type="${t}">${planSVG(t)}<span><b>${ROOMS[q.n]}</b><strong>${ru(q.total)} м²</strong><small>${SIDE[q.side]} · свободно ${free}</small></span></button>`;}).join('')}</div>`;
  }else{
   const q=plan.flats[sel.t],fl=[];for(let k=plan.FLOORS;k>=2;k--)fl.push(k);
-  b.innerHTML=`<button class="back" data-back aria-label="Ко всем квартирам">${icon('left')}Все квартиры</button><h2>${ROOMS[q.n]}, ${ru(q.total)} м²</h2><p class="sub">Квартира ${NUM(sel)} · ${sel.k} этаж · ${sel.s?'секция Б':'секция А'} · ${SIDE[q.side]}</p>
+  b.innerHTML=`<button class="back" data-back aria-label="Ко всем квартирам">${icon('left')}Все квартиры</button><h2>${ROOMS[q.n]}, ${ru(q.total)} м²</h2><p class="sub">${about(sel)}</p>
   <div class="row"><span>Этаж</span><div class="chips floors">${fl.map(k=>`<button data-floor="${k}" class="${k===sel.k?'on':''}" ${SOLD(flatId(k,sel.s,sel.t))?'disabled title="Продана"':''}>${k}</button>`).join('')}</div></div>
   <div class="row"><span>Секция</span><div class="chips"><button data-sec="0" class="${sel.s===0?'on':''}">А</button><button data-sec="1" class="${sel.s===1?'on':''}">Б</button></div></div>
-  ${planSVG(sel.t,true,sel.s===1?plan.bays[sel.t][0]==='w':plan.bays[sel.t][0]==='e')}<p class="sub">Жилая ${ru(q.living)} м² · потолки ${ru(plan.TOP.toFixed(1))} м · черновая отделка</p>
+  ${planSVG(sel.t,'panel',mir(sel))}<p class="sub">Жилая ${ru(q.living)} м² · потолки ${ru(plan.TOP.toFixed(1))} м · черновая отделка</p>
   <div class="acts"><button class="main" data-enter>${icon('door')}Войти</button><button class="ghost" data-floorview>${open?'Собрать дом':'Показать этаж'}</button></div>`;
  }
  b.scrollTop=0;
@@ -158,12 +150,14 @@ function enter(){
  if(open){open=0;liftGoal=0;closing=true;}
  const from=cam.position.clone(),q0=cam.quaternion.clone(),c2=new T.PerspectiveCamera();eyeCam(to,c2);const out=new T.Vector3(w?-26:26,z+4,pz);
  mode='fly';panel();for(const id of ['nav'])$('#'+id).hidden=true;
- fly={t:0,d:2.6,from,q0,mid:out,to:new T.Vector3(to.x,to.y,to.z),q1:c2.quaternion.clone(),end(){mode='walk';Object.assign(eye,to);nearBox.set(centre(f).x,z+1.4,centre(f).z,10.5);nearOn=true;shadowDirty=true;$('#inside').hidden=false;$('#where').hidden=false;document.body.classList.add('walking');tip(coarse?'Левый круг: ходьба. Тяните экран: обзор':'W A S D: ходьба. Тяните мышью: обзор');}};
+ fly={t:0,d:2.6,from,q0,mid:out,to:new T.Vector3(to.x,to.y,to.z),q1:c2.quaternion.clone(),end(){mode='walk';Object.assign(eye,to);nearBox.set(centre(f).x,z+1.4,centre(f).z,10.5);nearOn=true;shadowDirty=true;$('#inside').hidden=false;$('#where').hidden=false;corner(f);document.body.classList.add('walking');tip(coarse?'Левый круг: ходьба. Тяните экран: обзор':'W A S D: ходьба. Тяните мышью: обзор');}};
  room.geometry.attributes.lift.setX(0,z);room.geometry.attributes.lift.needsUpdate=true;room.material.uniforms.far1.value=z;room.visible=true;hangBulbs(f);glassModeWalk(f.k);
 }
 function glassModeWalk(k){for(const f of floors)if(f.glass){const c=f.k===k;f.glass.material.uniforms.clear.value=c?1:0;f.glass.material.depthWrite=!c;f.glass.renderOrder=c?2:1;}U.flatSel.value=0;}
+const HOUSE=$('#homeb').textContent;
+function corner(f){const b=$('#homeb'),q=f&&plan.flats[f.t];b.innerHTML=f?`<b>${ROOMS[q.n]}, ${ru(q.total)} м²</b><small>${about(f)}</small>`:HOUSE;b.setAttribute('aria-label',f?`${ROOMS[q.n]}, ${ru(q.total)} м². ${about(f)}. Вернуться к дому`:'Показать дом целиком');}
 function leaveFlat(){
- const c=centre(sel),w=plan.flats[sel.t].side==='w';mode='fly';nearOn=false;$('#inside').hidden=true;$('#where').hidden=true;document.body.classList.remove('walking');keys.clear();
+ const c=centre(sel),w=plan.flats[sel.t].side==='w';mode='fly';nearOn=false;$('#inside').hidden=true;$('#where').hidden=true;document.body.classList.remove('walking');corner();keys.clear();
  Object.assign(goal,{yaw:w?-Math.PI/2-.42*sgn(sel.s):Math.PI/2+.42*sgn(sel.s),pitch:.18,dist:72*wide(),tx:w?-6:6,ty:Zf(sel.k)+1,tz:c.z*.7});Object.assign(orb,goal);const t=new T.PerspectiveCamera();orbitCam(orb,t);t.updateMatrixWorld();
  fly={t:0,d:2.2,from:cam.position.clone(),q0:cam.quaternion.clone(),mid:new T.Vector3(w?-24:24,Zf(sel.k)+3,cam.position.z),to:t.position.clone(),q1:t.quaternion.clone(),end(){mode='pick';room.visible=false;bulbs?.removeFromParent();U.doll.value=0;glassMode();panel();paint();$('#nav').hidden=false;shadowDirty=true;}};
 }
@@ -259,8 +253,8 @@ function closeFloorNow(){const f=sel;open=0;closeIt();sel=f;panel();const w=plan
 function closeIt(){liftGoal=0;closing=true;}
 closeFloor=function(){open=0;closeIt();};
 $('#flats').onclick=()=>{auto=0;mode==='pick'?leavePick():startPick();};$('#rx').onclick=()=>{auto=0;xray(!ghostGoal);};$('#day').onclick=()=>{const p=$('#sunbar');p.hidden=!p.hidden;$('#day').classList.toggle('on',!p.hidden);};$('#sun2').onclick=()=>{const p=$('#sunbar');p.hidden=!p.hidden;};
-$('#hour').oninput=e=>setHour(+e.target.value);$('#out').onclick=leaveFlat;$('#shut').onclick=()=>leavePick();$('#see').onclick=()=>{const d=$('#modal');$('#title').textContent=`${ROOMS[plan.flats[sel.t].n]}, ${ru(plan.flats[sel.t].total)} м²`;$('#content').innerHTML=planSVG(sel.t,true,sel.s===1?plan.bays[sel.t][0]==='w':plan.bays[sel.t][0]==='e');d.showModal();};
-$('#help').onclick=()=>{$('#title').textContent='Как смотреть';$('#content').innerHTML='<p>Тяните дом пальцем или мышью, чтобы повернуть. Колесо или два пальца приближают.</p><p>Нажмите на окна дома или кнопку «Квартиры», выберите квартиру и войдите внутрь.</p><p>«Рентген» показывает лифты, лестницы и коридоры. «Солнце» двигает время дня: положение солнца настоящее, для 2 августа.</p><p class="note">Проект вымышленный. Номера и статусы квартир условные.</p>';$('#modal').showModal();};
+$('#hour').oninput=e=>setHour(+e.target.value);$('#out').onclick=leaveFlat;$('#shut').onclick=()=>leavePick();$('#see').onclick=()=>{const d=$('#modal');$('#title').textContent=`${ROOMS[plan.flats[sel.t].n]}, ${ru(plan.flats[sel.t].total)} м²`;d.classList.add('sheet');$('#content').innerHTML=`<p class="sub">${about(sel)}</p>${planSVG(sel.t,'sheet',mir(sel))}<ol class="legend">${rooms(sel.t).map(([n,name,a])=>`<li><i>${n}</i><span>${name}</span><b>${ru(a.toFixed(1))}</b></li>`).join('')}</ol><p class="note">Площади в м², размеры в мм. Мебель показана для примера, в продаже черновая отделка.</p>`;d.showModal();};
+$('#help').onclick=()=>{$('#modal').classList.remove('sheet');$('#title').textContent='Как смотреть';$('#content').innerHTML='<p>Тяните дом пальцем или мышью, чтобы повернуть. Колесо или два пальца приближают.</p><p>Нажмите на окна дома или кнопку «Квартиры», выберите квартиру и войдите внутрь.</p><p>«Рентген» показывает лифты, лестницы и коридоры. «Солнце» двигает время дня: положение солнца настоящее, для 2 августа.</p><p class="note">Проект вымышленный. Номера и статусы квартир условные.</p>';$('#modal').showModal();};
 $('#close').onclick=()=>$('#modal').close();$('#modal').onclick=e=>{if(e.target===$('#modal'))$('#modal').close();};$('#expand').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();if(!document.documentElement.requestFullscreen)$('#expand').hidden=true;$('#homeb').onclick=()=>{if(fly)return;if(mode==='walk')return leaveFlat();if(mode==='pick')leavePick();xray(false);goHome();near2pi();};
 $('#body').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.rooms){filter.rooms=filter.rooms===+d.rooms?null:+d.rooms;panel();paint();face();}else if(d.side){filter.side=filter.side===d.side?null:d.side;panel();paint();face();}else if(d.type){filter.type=d.type;let id;for(let k=6;k<=9&&!id;k++)if(!SOLD(flatId(k,0,d.type)))id=flatId(k,0,d.type);choose(flatOf(id));}else if('back' in d){filter.type=null;if(open)closeFloor();choose(null);goHome();near2pi();}else if(d.floor)choose(flatOf(flatId(+d.floor,sel.s,sel.t)));else if(d.sec){let k=sel.k,s=+d.sec;while(SOLD(flatId(k,s,sel.t)))k=k===9?2:k+1;choose(flatOf(flatId(k,s,sel.t)));}else if('enter' in d)enter();else if('floorview' in d)open?closeFloorNow():showFloor();});
 addEventListener('resize',size);
