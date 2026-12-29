@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16303b">
+<title>9 этажей, 96 квартир · 3D-показ дома</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Покрутите дом, выберите квартиру и посмотрите вид из окон прямо в браузере.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="9 этажей, 96 квартир · 3D-показ дома">
+<meta property="og:description" content="Покрутите дом, выберите квартиру и посмотрите вид из окон прямо в браузере.">
+<meta property="og:url" content="https://babazazu-game.github.io/bureau-3d/zhk/">
+<meta property="og:image" content="https://babazazu-game.github.io/bureau-3d/zhk/preview.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css?v=1">
+<script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
+<link rel="modulepreload" href="vendor/three.js">
+<link rel="icon" href="data:,">
+<link rel="license" href="NOTICE.txt">
+</head>
+<body>
+<canvas id="scene" aria-label="Трёхмерный дом, который можно вращать"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<header>
+  <button class="brand" id="homeb" aria-label="Показать дом целиком">9 этажей, 96 квартир</button>
+  <div class="tools glass">
+    <button id="help" data-icon="help" aria-label="Как смотреть"></button>
+    <button id="expand" data-icon="full" aria-label="Во весь экран"></button>
+  </div>
+</header>
+<div id="tip" role="status" hidden></div>
+<div id="where" class="glass" hidden></div>
+<div id="stick"><span></span></div>
+<aside id="panel" hidden><button id="shut" data-icon="x" aria-label="Закрыть список квартир"></button><div id="body"></div></aside>
+<div id="sunbar" class="glass" hidden><output id="clock">09:36</output><input id="hour" type="range" min="6.6" max="22" step=".05" value="9.6" aria-label="Время дня"></div>
+<nav id="nav">
+  <button id="flats" data-icon="home">Квартиры</button>
+  <button id="rx" data-icon="ray">Рентген</button>
+  <button id="day" data-icon="sun">Солнце</button>
+</nav>
+<nav id="inside" hidden>
+  <button id="out" data-icon="left">К дому</button>
+  <button id="see" data-icon="map">План</button>
+  <button id="sun2" data-icon="sun">Солнце</button>
+</nav>
+<dialog id="modal" aria-labelledby="title"><button id="close" aria-label="Закрыть" data-icon="x"></button><h2 id="title"></h2><div id="content"></div></dialog>
+<div id="boot"><div class="intro">9 этажей, 96 квартир</div><div id="stage">Загружаю дом…</div><progress id="prog" max="1" value="0"></progress></div>
+<script type="module" src="app.js?v=1"></script>
+</body>
+</html>
