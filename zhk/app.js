@@ -1,8 +1,8 @@
 // The house by the sea: turn it, choose a flat, open its floor, walk in and look out of the window.
 import * as T from 'three';
-import {sunAt,makeSky,prepare,rad} from './light.js';
-import * as SH from './shaders.js';
-const VER='1',$=s=>document.querySelector(s),canvas=$('#scene'),coarse=matchMedia('(pointer:coarse)').matches,small=coarse||innerWidth<760,ease=x=>x*x*(3-2*x),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+import {sunAt,makeSky,prepare,rad} from './light.js?v=2';
+import * as SH from './shaders.js?v=2';
+const VER='2',$=s=>document.querySelector(s),canvas=$('#scene'),coarse=matchMedia('(pointer:coarse)').matches,small=coarse||innerWidth<760,ease=x=>x*x*(3-2*x),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance',stencil:false});
 if(!gl){$('#stage').textContent='Этот браузер не показывает 3D. Откройте страницу в свежем Chrome, Edge или Safari.';throw new Error('no webgl2');}
 const R=new T.WebGLRenderer({canvas,context:gl});R.outputColorSpace=T.LinearSRGBColorSpace;R.toneMapping=T.NoToneMapping;R.autoClear=false;R.info.autoReset=false;
