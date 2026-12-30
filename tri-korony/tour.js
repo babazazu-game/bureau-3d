@@ -2,7 +2,7 @@
 // The page keeps one sum per zone and only adds or removes the layer that changed,
 // so a frame costs one light lookup and one reflection.
 import * as T from 'three';
-const V='1',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
+const V='3',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
 const UP=2.64,EYE=1.56;   // height of the upper floor, height of the eyes
 // where a person appears: x, y, direction from north clockwise, tilt, floor
 const ROOMS={A:['Зал',-.45,-1.0,-2.08,-.05,0],B:['За стойкой',-3.45,-5.15,-.18,-.06,0],C:['Второй этаж',-1.2,-4.05,-.98,-.07,1],D:['Туалет',-3.72,-.95,-1.05,-.12,0]};
@@ -40,12 +40,13 @@ const VERTEX=`attribute vec2 chart;varying vec3 P,N;varying vec2 U,L;uniform vec
   #endif
   U=uv*tile;L=chart;gl_Position=projectionMatrix*viewMatrix*vec4(P*ms+mo,1.);}`;
 const SURFACE=`varying vec3 P,N;varying vec2 U,L;
- uniform sampler2D map,lm,bump,glide,silver;uniform samplerCube env;uniform vec3 tint,lo,hi,eye,ms,mo;uniform vec4 finish;uniform vec2 screen,gk;uniform vec3 wb;uniform float film,shine,exposure,amb,fill,relief,spin,cutY,dollEx,day,plane,flat_;
+ uniform sampler2D map,lm,bump,glide,silver;uniform samplerCube env;uniform vec3 tint,lo,hi,eye,ms,mo;uniform vec4 finish;uniform vec2 screen,gk,part;uniform vec3 wb;uniform float film,shine,exposure,amb,fill,relief,spin,cutY,dollEx,day,plane,flat_;
  #ifdef CIRCUIT
   varying vec3 on;
  #endif
  ${FILM}
  float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+ vec3 mirrored(vec2 q){return texture2D(silver,min(q*part,part-vec2(.0005))).rgb;}   // the reflection fills only a part of its sheet while walking
  void main(){
   #ifdef DOLL
    if(P.y>cutY||P.x>.56)discard;
@@ -100,11 +101,11 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
     }
     c+=s*F*mix(.6,1.15,own);
    #elif defined(LOOKING)
-    if(film<.5&&flat_>.5&&abs(n0.x)>.9)s=texture2D(silver,q0).rgb;
+    if(film<.5&&flat_>.5&&abs(n0.x)>.9)s=mirrored(q0);
     c=s*a*.94;
    #elif defined(GLASS)
     #ifdef PANE
-     if(film<.5)s=flat_>.5?texture2D(silver,q0).rgb:vec3(0.);
+     if(film<.5)s=flat_>.5?mirrored(q0):vec3(0.);
      c=s*(F+.012)*mix(1.25,.42,day);
     #else
      c=s*(F+.01)*.34;
@@ -252,7 +253,7 @@ function build([street,dusk]){
   if(map)D.MAPPED=1;if(sheen)D.SHEEN=1;if(cfg.matte.includes(k)||decal||sheen>.3)D.MATTE=1;if(decal)D.DECAL=1;if(map&&cfg.relief[map]&&!decal)D.RELIEF=1;if(z.key==='E')D.DOOR=1;if(cfg.mirror.includes(k))D.FLOOR=1;if(clear)D.GLASS=1;if(k==='pane')D.PANE=1;if(k==='mirror')D.LOOKING=1;if(h.circuit>=0){D.CIRCUIT=1;D.LAMPS=lamps.length;}
   const see=k==='pane'?looking.pane:z.key==='D'?looking.wc:looking.round;
   const m=new T.ShaderMaterial({defines:D,vertexShader:VERTEX,fragmentShader:SURFACE,side:cfg.two.includes(k)||clear?T.DoubleSide:T.FrontSide,
-   uniforms:{...Object.fromEntries(['film','shine','exposure','ms','mo','spin','door','screen','glide','gk','plane','cutY','sw','lt','day'].map(n=>[n,shared[n]])),wb:{value:WB[z.key]||WB.A},dollEx:z.dollEx,silver:{value:(k==='pane'?paneRT:silverRT).texture},flat_:see,lm:{value:z.rt.texture},amb:z.amb,fill:z.fill,env:z.env,lo:{value:room[0]},hi:{value:room[1]},eye:z.eye,bump:{value:D.RELIEF?maps[map+'_n']:null},relief:{value:map?cfg.relief[map]||1:1},map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
+   uniforms:{...Object.fromEntries(['film','shine','exposure','ms','mo','spin','door','screen','glide','gk','plane','cutY','sw','lt','day'].map(n=>[n,shared[n]])),wb:{value:WB[z.key]||WB.A},dollEx:z.dollEx,silver:{value:(k==='pane'?paneRT:silverRT).texture},part:k==='pane'?paneRT.part:silverRT.part,flat_:see,lm:{value:z.rt.texture},amb:z.amb,fill:z.fill,env:z.env,lo:{value:room[0]},hi:{value:room[1]},eye:z.eye,bump:{value:D.RELIEF?maps[map+'_n']:null},relief:{value:map?cfg.relief[map]||1:1},map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
   if(clear)Object.assign(m,{transparent:true,depthWrite:false,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcColorFactor,blendEquation:T.AddEquation});
   if(decal)Object.assign(m,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   const o=new T.Mesh(h.g,m);o.name=z.key+'_'+k;o.matrixAutoUpdate=false;o.frustumCulled=z.key!=='E';if(clear)o.renderOrder=5;else{o.renderOrder=decal?2:0;o.layers.enable(5);if(SHELL.test(k))o.layers.enable(6);if(!D.FLOOR&&!TINY.test(k))o.layers.enable(7);}z.meshes.push(o);scene.add(o);
@@ -270,7 +271,7 @@ function build([street,dusk]){
   const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{sw:shared.sw,lt:shared.lt,day:shared.day,high:{value:900}},vertexShader:`attribute vec2 k;uniform float sw[${lamps.length}],high,day;uniform vec3 lt[${lamps.length}];varying vec3 A;void main(){int i=int(k.x+.5);A=sw[i]*lt[i]*lt[i];vec4 p=viewMatrix*vec4(position,1.);p.xyz+=normalize(-p.xyz)*k.y*.5;gl_Position=projectionMatrix*p;gl_PointSize=min(high*k.y*4.6/max(-p.z,.2),700.);A*=mix(.36,.08,day);}`,
    fragmentShader:'varying vec3 A;void main(){float d=length(gl_PointCoord-.5)*2.;float g=max(0.,1.-d);gl_FragColor=vec4(g*g*A,1.);}'});
   const o=new T.Points(g,m);o.frustumCulled=false;o.renderOrder=6;scene.add(o);halo=m;ball=o;}
- {const g=new T.RingGeometry(.296,.42,96,1);g.rotateY(Math.PI/2);const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{sw:shared.sw,day:shared.day,film:shared.film,exposure:shared.exposure,ms:shared.ms,mo:shared.mo},vertexShader:'varying vec2 q;uniform vec3 ms,mo;void main(){q=position.zy;gl_Position=projectionMatrix*viewMatrix*vec4((position+vec3(-2.3655,.6885,2.0115))*ms+mo,1.);}',
+ {const g=new T.RingGeometry(.296,.42,96,1);g.rotateY(Math.PI/2);const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{sw:shared.sw,day:shared.day,film:shared.film,exposure:shared.exposure,ms:shared.ms,mo:shared.mo},vertexShader:'varying vec2 q;uniform vec3 ms,mo;void main(){q=position.zy;gl_Position=projectionMatrix*viewMatrix*vec4((position+vec3(-2.3655,.6885,2.4965))*ms+mo,1.);}',
    fragmentShader:`varying vec2 q;uniform float sw[${lamps.length}],day,film,exposure;void main(){float d=length(q)-.302;float a=(smoothstep(-.004,.002,d)*(smoothstep(.024,.016,d)*.75+.42*exp(-max(d-.012,0.)*30.)))*sw[25];gl_FragColor=vec4(a*vec3(1.,.93,.78)*(film>1.5?1.5/exposure:1.),1.);}`,side:T.DoubleSide});
   ring=new T.Mesh(g,m);ring.frustumCulled=false;ring.renderOrder=4;ring.layers.enable(7);scene.add(ring);}
 }
@@ -443,11 +444,25 @@ $('#clear').onclick=clearMeasure;
 $('#expand').hidden=!document.fullscreenEnabled;$('#expand').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
 // ------------------------------------------------------------------ frame
 // The floor mirrors the real room: the scene is drawn once more upside down at low resolution and blurred by the floor's roughness.
-const plate=(o={})=>new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,...o}),glide=plate(),paneRT=plate({generateMipmaps:false,minFilter:T.LinearFilter,samples:small?0:4}),silverRT=plate({generateMipmaps:false,minFilter:T.LinearFilter,samples:4});shared.glide.value=glide.texture;
+const plate=(o={})=>new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,...o}),glide=plate(),paneRT=plate({generateMipmaps:false,minFilter:T.LinearFilter,samples:4}),silverRT=plate({generateMipmaps:false,minFilter:T.LinearFilter,samples:4});for(const t of [paneRT,silverRT])t.part={value:new T.Vector2(1,1)};
+// Sharpness of the panes and mirrors: 1 = as sharp as the full picture; it does not sink along with the picture. At rest always 1; while walking a weak graphics card gets less.
+let crisp=small?1:.75;shared.glide.value=glide.texture;
 const inside=new T.Matrix4(),upright=new T.Matrix4(),projection=new T.Matrix4(),frustum=new T.Frustum(),clip=new T.Plane(),q4=new T.Vector4(),eye0=v3();
 let sky,sealed=false;   // sealed: in the washroom behind the closed door, where no sky may leak in along the walls
+// The part of the screen a flat mirror covers, as [left, bottom, right, top] from 0 to 1. Only that part of the reflection is drawn.
+const ndc=new T.Vector4();
+function covers(g){
+ const m=projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),a=g.box.min,b=g.box.max,q=[[a.y,a.z],[b.y,a.z],[b.y,b.z],[a.y,b.z]].map(([y,z])=>ndc.set(g.x,y,z,1).applyMatrix4(m).toArray()),r=[1,1,0,0],near=.02;
+ const take=c=>{const x=c[0]/c[3]*.5+.5,y=c[1]/c[3]*.5+.5;r[0]=Math.min(r[0],x);r[1]=Math.min(r[1],y);r[2]=Math.max(r[2],x);r[3]=Math.max(r[3],y);};
+ q.forEach((c,i)=>{const d=q[(i+1)%4];if(c[3]>near)take(c);if(c[3]>near!==d[3]>near){const k=(near-c[3])/(d[3]-c[3]);take(c.map((v,j)=>v+(d[j]-v)*k));}});
+ return r.map(v=>Math.max(0,Math.min(1,v)));
+}
 // The scene is drawn once more through a flat mirror. Whatever lies between the eye and the mirror is cut off by the near plane.
-function through(target,layer,axis,at,side){
+function through(target,layer,axis,at,side,g){
+ if(g){   // panes and mirrors: cut to what is seen
+  const [x0,y0,x1,y1]=covers(g),k=resting?1:Math.min(1,crisp/ratio),w=Math.ceil(target.width*k),h=Math.ceil(target.height*k),x=Math.max(0,Math.floor(x0*w)-3),y=Math.max(0,Math.floor(y0*h)-3);if(x1<=x0||y1<=y0)return;
+  target.part.value.set(w/target.width,h/target.height);target.viewport.set(0,0,w,h);target.scissor.set(x,y,Math.min(w,Math.ceil(x1*w)+3)-x,Math.min(h,Math.ceil(y1*h)+3)-y);target.scissorTest=true;
+ }
  const S=shared.ms.value.set(1,1,1),O=shared.mo.value.set(0,0,0);S.setComponent(axis,-1);O.setComponent(axis,2*at);inside.makeScale(S.x,S.y,S.z);
  const list=[];for(const z of Object.values(zones))for(const o of z.meshes)if(o.visible&&o.layers.isEnabled(layer)){o.matrixWorld.copy(inside).setPosition(O);o.matrixWorldAutoUpdate=false;list.push(o);}
  projection.copy(camera.projectionMatrix);
@@ -463,8 +478,8 @@ function mirrors(){
  const upper=e.y>UP+.02;shared.plane.value=upper?UP:0;shared.gk.value.x=upper?Math.min(1,(e.y-UP)/.3):Math.max(0,Math.min(1,(UP+.05-e.y)/.5));
  if(pitch<.5&&shared.gk.value.x>0)through(glide,7,1,shared.plane.value,1);
  const r=seen('round',e.y>2.2&&!inWC),w=seen('wc',!r&&(inWC||door.open>.2&&!deck&&pos.x<-1.2));
- if(r||w){const g=GLASSES[r?'round':'wc'];through(silverRT,5,0,g.x,g.s);}
- if(seen('pane',!sealed)&&!inWC)through(paneRT,7,0,GLASSES.pane.x,-1);else looking.pane.value=0;
+ if(r||w){const g=GLASSES[r?'round':'wc'];through(silverRT,5,0,g.x,g.s,g);}
+ if(seen('pane',!sealed)&&!inWC)through(paneRT,7,0,GLASSES.pane.x,-1,GLASSES.pane);else looking.pane.value=0;
  sky.visible=!sealed;
 }
 // Picture finish: soft glow of bright things; at rest several shifted frames are averaged, so leaves and thin lines become smooth.
@@ -479,11 +494,11 @@ const PASS={
 };
 function draw(p,to){quad.material=p;renderer.setRenderTarget(to);renderer.render(post,ortho);}
 function blur(a,b,x,y){PASS.blur.uniforms.t.value=a.texture;PASS.blur.uniforms.d.value.set(x,0);draw(PASS.blur,b);PASS.blur.uniforms.t.value=b.texture;PASS.blur.uniforms.d.value.set(0,y);draw(PASS.blur,a);}
-let still=0;const STILL=small?6:16;
+let still=0,resting=false;const STILL=small?6:16;
 function paint(rest){
  const w=canvas.width,h=canvas.height;
- if(!snap||snap.image.width!==w||snap.image.height!==h){snap?.dispose();snap=new T.FramebufferTexture(w,h);snap.minFilter=snap.magFilter=T.LinearFilter;snap.generateMipmaps=false;for(const [t,k] of [[sumA,1],[g1,4],[g2,4],[g3,16],[g4,16]])t.setSize(Math.ceil(w/k),Math.ceil(h/k));const m=small?3:2;glide.setSize(Math.ceil(w/m),Math.ceil(h/m));paneRT.setSize(Math.ceil(w/m),Math.ceil(h/m));silverRT.setSize(Math.ceil(w/(small?2:1)),Math.ceil(h/(small?2:1)));shared.screen.value.set(w,h);still=0;}
- if(!rest)still=0;
+ if(!snap||snap.image.width!==w||snap.image.height!==h){snap?.dispose();snap=new T.FramebufferTexture(w,h);snap.minFilter=snap.magFilter=T.LinearFilter;snap.generateMipmaps=false;for(const [t,k] of [[sumA,1],[g1,4],[g2,4],[g3,16],[g4,16]])t.setSize(Math.ceil(w/k),Math.ceil(h/k));const m=small?3:2,q=Math.min(1,Math.sqrt(2.1e6/(w*h)));glide.setSize(Math.ceil(w/m),Math.ceil(h/m));paneRT.setSize(Math.ceil(w*q),Math.ceil(h*q));silverRT.setSize(Math.ceil(w*q),Math.ceil(h*q));shared.screen.value.set(w,h);still=0;}
+ if(!rest)still=0;resting=rest;
  if(still){const a=still*.754877,b=still*.56984;lens(w,h,a%1-.5,b%1-.5);shared.spin.value=(still*.618034)%1;}else shared.spin.value=0;
  if(!above)mirrors();
  renderer.render(scene,camera);if(still)lens(w,h,0,0);
@@ -510,7 +525,7 @@ function frame(t){
  if(!awake)return;
  const a=(1-ease(door.open))*SWING;shared.door.value.set(Math.sin(a),Math.cos(a));
  // a weak graphics card gets a coarser picture while moving, the sharp one comes back at rest
- if(active&&raw<200){raw>25?slow++:raw<19&&fast++;if(slow>14&&ratio>.55){ratio*=.82;slow=fast=0;resize();}else if(slow+fast>90)slow=fast=0;}
+ if(active&&raw<200)pace(raw,t);
  awake=false;
  if(above)over();else{camera.position.set(pos.x,pos.h+(view==='wide'?1.40:EYE),-pos.y);camera.rotation.set(pitch,-yaw,0,'YXZ');if(window.__cam){const c=window.__cam;camera.position.set(c[0],c[2],-c[1]);camera.lookAt(c[3],c[5],-c[4]);if(camera.fov!==c[6]||camera.near!==(c[7]||.04)){camera.fov=c[6];camera.near=c[7]||.04;camera.updateProjectionMatrix();}}camera.updateMatrixWorld();}
  if(coarse){aimed=above||measuring?null:target(innerWidth/2,innerHeight/2)||(door.goal&&nearDoor(1.8)&&Math.cos(Math.atan2(HX-pos.x,HY-LEAF/2-pos.y)-yaw)>.5?{door:true}:null);/* an open leaf stands aside: its button stays */$('#use').hidden=!aimed;}
@@ -523,6 +538,18 @@ function frame(t){
  else if(!above&&!navigator.connection?.saveData)for(const g of OWN[here()])singles(g);   // the lamps within reach, fetched ahead at rest
 }
 let sharp=false;
+// Too slow while walking: first the reflections get coarser, then the picture. A step that brings nothing is taken back:
+// a phone in low power mode shows 30 frames however little there is to draw.
+const gauge={n:0,sum:0,even:0,by:1,before:0,step:'',rest:0};
+function pace(raw,t){
+ if(++gauge.n<6||t<gauge.rest)return;gauge.sum+=raw;if(Math.abs(raw-33.4)<1.2)gauge.even++;raw>25?slow++:raw<19&&fast++;
+ if(slow<=8){if(slow+fast>90){slow=fast=0;gauge.n=5;gauge.sum=gauge.even=0;gauge.step='';}return;}
+ const mean=gauge.sum/(gauge.n-5);let idle=false;
+ if(gauge.step&&mean>gauge.before*.97&&gauge.even>.85*(gauge.n-5)){if(gauge.step==='crisp'){crisp/=.7;idle=true;}else{ratio=Math.min(1,ratio/gauge.by);gauge.rest=t+20000;gauge.step='';slow=fast=gauge.n=gauge.sum=gauge.even=0;resize();return;}}
+ gauge.before=mean;slow=fast=gauge.n=gauge.sum=gauge.even=0;
+ if(!idle&&(looking.pane.value||looking.round.value||looking.wc.value)&&crisp>.5){crisp*=.7;gauge.step='crisp';}
+ else if(ratio>.55){gauge.by=Math.max(.55/ratio,mean>32?.68:.82);ratio*=gauge.by;gauge.step='ratio';resize();}else gauge.step='';
+}
 (async()=>{
  const view=await load(p=>{$('#prog').value=p*.9;});build(view);$('#stage').textContent='Включаю свет…';put(...ROOMS.A.slice(1));resize();sync();
  for(const z of Object.values(zones))while(!relight(z))await Promise.all(z.layers.map(l=>l.job).filter(Boolean));
@@ -531,7 +558,7 @@ let sharp=false;
 })().catch(e=>{$('#stage').textContent='Тур не загрузился. '+e.message;console.error(e);});
 // used by source/shot.cjs
 window.__shot=async(x,y,a,b,d,day,sw,ajar=0,cam)=>{door.open=door.goal=ajar;shared.day.value=dayGoal=day;lamps.forEach((l,i)=>shared.sw.value[i]=sw[l.group-1]);sync();put(x,y,a,b,d);window.__cam=cam;level=0;moving=0;for(let i=0;i<120;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));if(i>12&&Object.values(zones).every(z=>z.drawn&&!z.debt&&!z.waiting&&(z.key==='E'||z.probe===stamp())))break;}still=0;for(let i=0;i<60&&still<STILL;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));}};
-window.__zone=k=>zones[k].layers.map(l=>[l.id,l.lamp,+l.now.x.toFixed(3),l.mean,l.scale]);window.__info=()=>({fov:camera.fov,...renderer.info.render,means:Object.values(zones).map(z=>+z.mean.toFixed(3)),level:+level.toFixed(2),ratio});
+window.__zone=k=>zones[k].layers.map(l=>[l.id,l.lamp,+l.now.x.toFixed(3),l.mean,l.scale]);window.__info=()=>({fov:camera.fov,...renderer.info.render,means:Object.values(zones).map(z=>+z.mean.toFixed(3)),level:+level.toFixed(2),ratio,crisp});
 // used by source/check.cjs
 window.__pos=()=>[pos.x,pos.y,pos.h,deck];window.__look=()=>[yaw,pitch];window.__door=()=>door.open;window.__view=(a,b)=>{yaw=a;pitch=b;wake();};window.__lit=c=>shared.sw.value[c];
 window.__lamps=()=>lamps.map(l=>[l.name,l.group,l.zone]);window.__idle=()=>!mixing&&still>=STILL&&!awake;
