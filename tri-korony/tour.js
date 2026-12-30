@@ -2,7 +2,7 @@
 // The page keeps one sum per zone and only adds or removes the layer that changed,
 // so a frame costs one light lookup and one reflection.
 import * as T from 'three';
-const V='3',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
+const V='4',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
 const UP=2.64,EYE=1.56;   // height of the upper floor, height of the eyes
 // where a person appears: x, y, direction from north clockwise, tilt, floor
 const ROOMS={A:['Зал',-.45,-1.0,-2.08,-.05,0],B:['За стойкой',-3.45,-5.15,-.18,-.06,0],C:['Второй этаж',-1.2,-4.05,-.98,-.07,1],D:['Туалет',-3.72,-.95,-1.05,-.12,0]};
@@ -106,7 +106,7 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
    #elif defined(GLASS)
     #ifdef PANE
      if(film<.5)s=flat_>.5?mirrored(q0):vec3(0.);
-     c=s*(F+.012)*mix(1.25,.42,day);
+     {float m=max(s.r,max(s.g,s.b))*ex;c=s*(F+.012)*mix(mix(.10,.55,smoothstep(1.,3.,m)),.42,day);}   // at night only the lamps stay clear in the panes, the room itself is a faint shadow over the street
     #else
      c=s*(F+.01)*.34;
     #endif
@@ -128,10 +128,11 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
    c+=on*5.4/ex;
   #endif
   if(film>1.5){float m=max(c.r,max(c.g,c.b)),top=film>3.5?1.8/exposure:film>2.5?3.2/exposure:60.;gl_FragColor=vec4(max(c,0.)*min(1.,top/max(m,1e-6)),alpha);return;}   // flat mirrors: a lamp brighter than white would leave stairs on its edge
+  vec3 tone=wb*mix(vec3(1.05,1.,.87),vec3(1.),day);   // evening: lamp light is a little warm
   #ifdef GLASS
-   gl_FragColor=vec4(max(agx(c*ex*wb)-agx(vec3(0.)),0.),1.);
+   gl_FragColor=vec4(max(agx(c*ex*tone)-agx(vec3(0.)),0.),1.);
   #else
-   gl_FragColor=vec4(grain(agx(c*ex*wb)),alpha);
+   gl_FragColor=vec4(grain(agx(c*ex*tone)),alpha);
   #endif
  }`;
 
@@ -233,7 +234,7 @@ let level=0;
 function lights(dt,rest){
  let busy=false;const list=Object.values(zones);for(const z of list)if(!relight(z))busy=true;
  if(rest&&!busy){const z=list.find(z=>z.debt);if(z){z.drawn=false;relight(z);busy=true;}}
- const hall=(zones.A.mean+zones.B.mean)/2,bright=k=>KEY[k]*(1+(k==='D'?0:k==='C'?.25:.5)*(1-shared.day.value))*Math.pow(Math.max(k==='A'||k==='B'?hall:zones[k].mean,.006)/.1,-.50);
+ const hall=(zones.A.mean+zones.B.mean)/2,bright=k=>KEY[k]*(1+(k==='D'?0:k==='C'?-.16:.02)*(1-shared.day.value))*Math.pow(Math.max(k==='A'||k==='B'?hall:zones[k].mean,.006)/.1,-.50);
  if(above){for(const z of list)z.dollEx.value=bright(z.key==='E'?'A':z.key)*1.1;return busy;}
  const k=here(),up=Math.max(0,Math.min(1,(pos.h-.5)/(UP-1))),aim=k==='D'?bright('D'):Math.exp(Math.log(bright('A'))*(1-up)+Math.log(bright('C'))*up);
  if(!level)level=aim;else{const d=Math.log(aim/level);level=Math.abs(d)<.012?aim:level*Math.exp(d*(1-Math.exp(-dt*4)));busy||=level!==aim;}
@@ -262,13 +263,13 @@ function build([street,dusk]){
  sky=new T.Mesh(new T.SphereGeometry(60,48,24),new T.ShaderMaterial({side:T.DoubleSide,depthWrite:false,uniforms:{film:shared.film,ms:shared.ms,day:shared.day,noon:{value:street},dusk:{value:dusk},soft:shared.soft,power:{value:zones.A.layers.find(l=>l.id==='sky').power*4.2*1.6}},vertexShader:'varying vec3 D;uniform vec3 ms;void main(){D=position;vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position*ms,1.);gl_Position=p.xyww;}',
   fragmentShader:`varying vec3 D;uniform sampler2D noon,dusk;uniform float film,day,power,soft;${FILM}
   void main(){vec3 d=normalize(D);vec2 q=vec2(.5+atan(d.z,d.x)*${(180/Math.PI/190).toFixed(7)},.5+asin(clamp(d.y,-1.,1.))*${(180/Math.PI/90).toFixed(7)});q=clamp(q,.002,.998);
-   vec3 c=mix(texture2D(dusk,q).rgb,texture2D(noon,q).rgb,day);
+   vec3 c=mix(pow(texture2D(dusk,q).rgb,vec3(1.5)),texture2D(noon,q).rgb,day);
    if(film>1.5){gl_FragColor=vec4(pow(c,vec3(2.2))*power*mix(soft<1.?.30:.05,soft,day),1.);return;}
    gl_FragColor=vec4(grain(c),1.);}`}));
  sky.frustumCulled=false;sky.renderOrder=1;for(const l of [5,6,7])sky.layers.enable(l);scene.add(sky);
  // soft glow around single lamps
  {const R={1:.15,2:.15,4:.075,7:.07,9:.06},B=lamps.map((l,i)=>[l,i]).filter(([l,i])=>R[l.group]&&i!==30),g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(B.flatMap(([l])=>l.boxes[0].getCenter(v3()).toArray()),3));g.setAttribute('k',new T.Float32BufferAttribute(B.flatMap(([l,i])=>[i,R[l.group]]),2));
-  const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{sw:shared.sw,lt:shared.lt,day:shared.day,high:{value:900}},vertexShader:`attribute vec2 k;uniform float sw[${lamps.length}],high,day;uniform vec3 lt[${lamps.length}];varying vec3 A;void main(){int i=int(k.x+.5);A=sw[i]*lt[i]*lt[i];vec4 p=viewMatrix*vec4(position,1.);p.xyz+=normalize(-p.xyz)*k.y*.5;gl_Position=projectionMatrix*p;gl_PointSize=min(high*k.y*4.6/max(-p.z,.2),700.);A*=mix(.36,.08,day);}`,
+  const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{sw:shared.sw,lt:shared.lt,day:shared.day,high:{value:900}},vertexShader:`attribute vec2 k;uniform float sw[${lamps.length}],high,day;uniform vec3 lt[${lamps.length}];varying vec3 A;void main(){int i=int(k.x+.5);A=sw[i]*lt[i]*lt[i];vec4 p=viewMatrix*vec4(position,1.);p.xyz+=normalize(-p.xyz)*k.y*.5;gl_Position=projectionMatrix*p;gl_PointSize=min(high*k.y*4.6/max(-p.z,.2),700.);A*=mix(.28,.08,day);}`,
    fragmentShader:'varying vec3 A;void main(){float d=length(gl_PointCoord-.5)*2.;float g=max(0.,1.-d);gl_FragColor=vec4(g*g*A,1.);}'});
   const o=new T.Points(g,m);o.frustumCulled=false;o.renderOrder=6;scene.add(o);halo=m;ball=o;}
  {const g=new T.RingGeometry(.296,.42,96,1);g.rotateY(Math.PI/2);const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{sw:shared.sw,day:shared.day,film:shared.film,exposure:shared.exposure,ms:shared.ms,mo:shared.mo},vertexShader:'varying vec2 q;uniform vec3 ms,mo;void main(){q=position.zy;gl_Position=projectionMatrix*viewMatrix*vec4((position+vec3(-2.3655,.6885,2.4965))*ms+mo,1.);}',
