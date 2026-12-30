@@ -2,7 +2,7 @@
 // The page keeps one sum per zone and only adds or removes the layer that changed,
 // so a frame costs one light lookup and one reflection.
 import * as T from 'three';
-const V='5',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
+const V='6',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
 const UP=2.64,EYE=1.56;   // height of the upper floor, height of the eyes
 // where a person appears: x, y, direction from north clockwise, tilt, floor
 const ROOMS={A:['Зал',-.45,-1.0,-2.08,-.05,0],B:['За стойкой',-3.45,-5.15,-.18,-.06,0],C:['Второй этаж',-1.2,-4.05,-.98,-.07,1],D:['Туалет',-3.72,-.95,-1.05,-.12,0]};
@@ -145,26 +145,53 @@ const shared={soft:{value:1},film:{value:0},shine:{value:0},exposure:{value:1},m
 const none=new T.WebGLCubeRenderTarget(1,{type:T.HalfFloatType}).texture,probeCam=new T.CubeCamera(.05,60,new T.WebGLCubeRenderTarget(1));for(const c of probeCam.children)c.layers.set(5);
 const zones={};let lamps=[],cfg,maps={},walk;
 
-const file=async f=>{const r=await fetch('data/'+f+'?v='+V);if(!r.ok)throw Error('Не загрузился файл кофейни: '+f);return r;};
+// Files come six at a time, the big ones first. A broken or frozen download goes on from the byte where it stopped.
+const nap=ms=>new Promise(r=>setTimeout(r,ms)),queue=[];let running=0,heard=performance.now(),came=0,weigh=()=>{};
+const turn=()=>{while(running<6&&queue.length){running++;queue.shift()();}};
+async function file(f){
+ if(small&&/^(light|lamps)-/.test(f))f=f.replace('.bin','-s.bin');   // a phone keeps these pictures in half size
+ await new Promise(go=>{queue.push(go);turn();});
+ try{
+  let parts=[],have=0,fails=0;
+  for(;;){
+   const stop=new AbortController();let last=performance.now();const watch=setInterval(()=>{const t=performance.now();if(t-last>45e3||t-last>15e3&&t-heard>10e3)stop.abort();},2000);
+   try{
+    const r=await fetch('data/'+f+'?v='+V,{signal:stop.signal,...(have?{headers:{Range:'bytes='+have+'-'}}:{})});
+    if(!r.ok)throw Object.assign(Error('Не загрузился файл кофейни: '+f),{gone:r.status===404});
+    if(have&&r.status!==206){came-=have;have=0;parts=[];}
+    const type=r.headers.get('content-type')||'';
+    if(r.body?.getReader)for(const it=r.body.getReader();;){const {done,value}=await it.read();if(done)break;parts.push(value);have+=value.length;came+=value.length;last=heard=performance.now();fails=0;weigh();}
+    else{const b=await r.blob();parts.push(b);have+=b.size;came+=b.size;heard=performance.now();weigh();}
+    return new Blob(parts,{type});
+   }catch(e){if(/json$/.test(f)){came-=have;have=0;parts=[];}if(e.gone&&fails>1||++fails>8)throw e;weigh(true);await nap(Math.min(8e3,500*2**fails));}
+   finally{clearInterval(watch);}
+  }
+ }finally{running--;turn();}
+}
 function geometry(raw){
  const n=new DataView(raw).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,n)));
  const parts=head.parts.map(h=>{
-  let o=4+n+h.at;const c=h.vertices,p=new Uint16Array(raw,o,c*4),q=new Int8Array(raw,o+=c*8,c*4),u=new Int16Array(raw,o+=c*4,c*2),l=new Uint16Array(raw,o+=c*4,c*2);o+=c*4;
+  let o=4+n+h.at;const c=h.vertices,b=new Uint8Array(raw);   // planes of bytes, differences from the vertex before (source/squeeze.py)
+  const two=(A,k)=>{for(let j=0;j<k;j++){let s=0;for(let i=0;i<c;i++){s+=b[o+i]|b[o+c+i]<<8;A[i*k+j]=s;}o+=2*c;}return A;},one=(A,k)=>{for(let j=0;j<k;j++){let s=0;for(let i=0;i<c;i++){s+=b[o+i];A[i*k+j]=s;}o+=c;}return A;};
+  const p=two(new Uint16Array(c*4),4),q=one(new Int8Array(c*4),4),u=two(new Int16Array(c*2),2),l=two(new Uint16Array(c*2),2),m=h.count,ix=new (h.wide?Uint32Array:Uint16Array)(m);
+  for(let i=0,top=0;i<m;i++){const v=top-(b[o+i]|b[o+m+i]<<8|b[o+2*m+i]<<16);ix[i]=v;if(v>=top)top=v+1;}
   const pos=new Float32Array(c*3),uv=new Float32Array(c*2);
   for(let i=0;i<c;i++){for(let j=0;j<3;j++)pos[i*3+j]=h.lo[j]+p[i*4+j]/65535*h.span[j];uv[i*2]=u[i*2]/32767*h.uv;uv[i*2+1]=u[i*2+1]/32767*h.uv;}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(new Int8Array(q),4,true));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setAttribute('chart',new T.BufferAttribute(new Uint16Array(l),2,true));if(h.circuit>=0)g.setAttribute('lamp',new T.BufferAttribute(Float32Array.from({length:c},(_,i)=>p[i*4+3]),1));
-  g.setIndex(new T.BufferAttribute(new (h.wide?Uint32Array:Uint16Array)(raw.slice(o,o+h.count*(h.wide?4:2))),1));return {...h,g};
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(q,4,true));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setAttribute('chart',new T.BufferAttribute(l,2,true));if(h.circuit>=0)g.setAttribute('lamp',new T.BufferAttribute(Float32Array.from({length:c},(_,i)=>p[i*4+3]),1));
+  g.setIndex(new T.BufferAttribute(ix,1));return {...h,g};
  });
  return {parts,lamps:head.lamps};
 }
 async function load(step){
- [cfg,lamps]=await Promise.all(['scene.json','lamps.json'].map(f=>file(f).then(r=>r.json())));shared.sw.value=lamps.map(()=>1);shared.lt.value=lamps.map(l=>new T.Color('#'+l.tint));walk=new Int8Array(await file('walk.bin').then(r=>r.arrayBuffer()));for(const l of lamps)l.boxes=l.boxes.map(b=>new T.Box3(new T.Vector3(...b.slice(0,3)),new T.Vector3(...b.slice(3))));
+ [cfg,lamps]=await Promise.all(['scene.json','lamps.json'].map(f=>file(f).then(async r=>JSON.parse(await r.text()))));shared.sw.value=lamps.map(()=>1);shared.lt.value=lamps.map(l=>new T.Color('#'+l.tint));walk=new Int8Array(await file('walk.bin').then(r=>r.arrayBuffer()));for(const l of lamps)l.boxes=l.boxes.map(b=>new T.Box3(new T.Vector3(...b.slice(0,3)),new T.Vector3(...b.slice(3))));
  const loader=new T.TextureLoader(),colours=new Set(Object.values(cfg.finishes).map(f=>f[1]).filter(Boolean)),names=[...colours,...Object.keys(cfg.relief).map(k=>k+'_n')];
- let done=0;const total=names.length+1+2*cfg.zones.length,tick=()=>step(++done/total);
- const view=Promise.all(['street','dusk'].map(n=>loader.loadAsync('data/'+n+'.webp?v='+V).then(t=>{t.generateMipmaps=false;t.minFilter=T.LinearFilter;return t;}))).then(t=>{tick();return t;});
- await Promise.all([...names.map(async n=>{const t=maps[n]=await loader.loadAsync('data/tex/'+n+'.webp?v='+V);t.wrapS=t.wrapT=cfg.decal.includes(n)?T.ClampToEdgeWrapping:T.RepeatWrapping;t.anisotropy=8;t.colorSpace=colours.has(n)?T.SRGBColorSpace:T.NoColorSpace;if(n==='palette'){t.generateMipmaps=false;t.magFilter=t.minFilter=T.NearestFilter;}tick();}),
+ const B=cfg.bytes,list=['street.webp','dusk.webp',...names.map(n=>'tex/'+n+'.webp'),...cfg.zones.split('').flatMap(k=>['mesh-'+k+'.bin','light-'+k+(small?'-s':'')+'.bin'])],total=list.reduce((a,f)=>a+(B[f]||0),0);came=0;
+ weigh=again=>step(Math.min(1,came/total),came,total,again);weigh();
+ const picture=async f=>{const b=await file(f),u=URL.createObjectURL(b);try{return await loader.loadAsync(u);}finally{URL.revokeObjectURL(u);}};
+ const view=Promise.all(['street','dusk'].map(n=>picture(n+'.webp').then(t=>{t.generateMipmaps=false;t.minFilter=T.LinearFilter;return t;})));
+ await Promise.all([...names.map(async n=>{const t=maps[n]=await picture('tex/'+n+'.webp');t.wrapS=t.wrapT=cfg.decal.includes(n)?T.ClampToEdgeWrapping:T.RepeatWrapping;t.anisotropy=8;t.colorSpace=colours.has(n)?T.SRGBColorSpace:T.NoColorSpace;if(n==='palette'){t.generateMipmaps=false;t.magFilter=t.minFilter=T.NearestFilter;}}),
   ...cfg.zones.split('').map(async k=>{
-   const [mesh,light]=await Promise.all([file('mesh-'+k+'.bin').then(r=>new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b=>{tick();return b;}),file('light-'+k+'.bin').then(r=>r.arrayBuffer()).then(b=>{tick();return b;})]);
+   const [mesh,light]=await Promise.all([file('mesh-'+k+'.bin').then(r=>new Response(r.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),file('light-'+k+'.bin').then(r=>r.arrayBuffer())]);
    const n=new DataView(light).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(new Uint8Array(light,4,n)));
    zones[k]={key:k,...geometry(mesh),single:{},layers:Object.entries(head).map(([id,h])=>({id,...h,door:k==='D'||k==='E',now:new T.Vector3(),blob:new Blob([new Uint8Array(light,4+n+h.at,h.size)],{type:'image/webp'})}))};
   })]);
@@ -552,11 +579,11 @@ function pace(raw,t){
  else if(ratio>.55){gauge.by=Math.max(.55/ratio,mean>32?.68:.82);ratio*=gauge.by;gauge.step='ratio';resize();}else gauge.step='';
 }
 (async()=>{
- const view=await load(p=>{$('#prog').value=p*.9;});build(view);$('#stage').textContent='Включаю свет…';put(...ROOMS.A.slice(1));resize();sync();
+ window.__started=true;const view=await load((p,a,b,again)=>{$('#prog').value=p*.95;$('#stage').textContent=again?'Связь прерывается, продолжаю загрузку…':p<1?`Загружаю кофейню, ${Math.floor(a/1e6)} из ${Math.ceil(b/1e6)} МБ`:'Собираю кофейню…';});build(view);$('#stage').textContent='Включаю свет…';put(...ROOMS.A.slice(1));resize();sync();
  for(const z of Object.values(zones))while(!relight(z))await Promise.all(z.layers.map(l=>l.job).filter(Boolean));
  lights(0,false);for(const z of Object.values(zones))if(z.key!=='E')reflect(z);shared.shine.value=1;   // exposure first: lamps in the reflections depend on it
  $('#prog').value=1;await renderer.compileAsync?.(scene,camera);requestAnimationFrame(t=>{last=t;frame(t);$('#boot').hidden=true;window.__ready=true;for(const k of 'DE')zones[k].layers.forEach(open);});
-})().catch(e=>{$('#stage').textContent='Тур не загрузился. '+e.message;console.error(e);});
+})().catch(e=>{$('#stage').textContent='Тур не загрузился. '+e.message;$('#again').hidden=false;console.error(e);});
 // used by source/shot.cjs
 window.__shot=async(x,y,a,b,d,day,sw,ajar=0,cam)=>{door.open=door.goal=ajar;shared.day.value=dayGoal=day;lamps.forEach((l,i)=>shared.sw.value[i]=sw[l.group-1]);sync();put(x,y,a,b,d);window.__cam=cam;level=0;moving=0;for(let i=0;i<120;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));if(i>12&&Object.values(zones).every(z=>z.drawn&&!z.debt&&!z.waiting&&(z.key==='E'||z.probe===stamp())))break;}still=0;for(let i=0;i<60&&still<STILL;i++){awake=true;await new Promise(r=>requestAnimationFrame(r));}};
 window.__zone=k=>zones[k].layers.map(l=>[l.id,l.lamp,+l.now.x.toFixed(3),l.mean,l.scale]);window.__info=()=>({fov:camera.fov,...renderer.info.render,means:Object.values(zones).map(z=>+z.mean.toFixed(3)),level:+level.toFixed(2),ratio,crisp});

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1d1f1f">
 <title>Кофейня «Непростокофе» · 3D-тур</title>
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
 <link rel="modulepreload" href="vendor/three.js">
 <link rel="icon" href="data:,">
@@ -49,7 +49,13 @@
   <h2 id="title"></h2>
   <div id="content"></div>
 </dialog>
-<div id="boot"><div class="intro">Непростокофе</div><div id="stage">Загружаю кофейню…</div><progress id="prog" max="1" value="0"></progress></div>
-<script type="module" src="tour.js?v=5"></script>
+<div id="boot"><picture><source media="(orientation:portrait)" srcset="data/first-tall.webp?v=6"><img src="data/first.webp?v=6" alt=""></picture><div class="intro">Непростокофе</div><div id="stage">Загружаю кофейню…</div><progress id="prog" max="1" value="0"></progress><button id="again" hidden onclick="location.reload()">Попробовать ещё раз</button></div>
+<script>
+// before the tour itself arrives: say what happens on a bad line
+(function(){var q=function(t){document.getElementById('stage').textContent=t;document.getElementById('again').hidden=false;};
+setTimeout(function(){if(!window.__started)q('Интернет очень медленный, жду…');},15000);
+window.addEventListener('error',function(e){if(!window.__started)q(e.target&&e.target.tagName==='SCRIPT'?'Тур не загрузился: связь прервалась.':'Этот браузер не открывает тур. Обновите его или откройте ссылку в другом.');},true);})();
+</script>
+<script type="module" src="tour.js?v=6"></script>
 </body>
 </html>
