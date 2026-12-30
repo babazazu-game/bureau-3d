@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d1f1f">
+<title>Кофейня «Непростокофе» · 3D-тур</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css?v=1">
+<script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
+<link rel="modulepreload" href="vendor/three.js">
+<link rel="icon" href="data:,">
+<link rel="license" href="NOTICE.txt">
+</head>
+<body>
+<canvas id="scene" aria-label="Прогулка по кофейне"></canvas>
+<div class="vignette"></div>
+<header>
+  <div class="brand"><div><strong>Непростокофе</strong><small>кофейня в два этажа</small></div></div>
+  <div class="tools glass">
+    <button id="time" aria-label="Включить вечер"></button>
+    <button id="lights" data-icon="bulb" aria-label="Выключить весь свет"></button>
+    <button id="help" data-icon="help" aria-label="Управление"></button>
+    <button id="expand" data-icon="full" aria-label="Во весь экран"></button>
+  </div>
+</header>
+<div id="tip" role="status" hidden></div>
+<div id="stick"><span></span></div>
+<div class="guide"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ходьба <i></i> тяните мышью для обзора</div>
+<div class="glass" id="zoomPanel" role="group" aria-label="Масштаб макета">
+  <button id="zoomOut" aria-label="Уменьшить">−</button>
+  <button id="zoomReset" aria-label="Показать кофейню целиком" title="Показать кофейню целиком">1×</button>
+  <button id="storey" aria-label="Показать первый этаж">2 этаж</button>
+  <button id="zoomIn" aria-label="Увеличить">+</button>
+</div>
+<nav>
+  <button id="views" data-icon="cube">Вид</button>
+  <button id="plan" data-icon="map">План</button>
+  <button id="ruler" data-icon="ruler">Замер</button>
+</nav>
+<button id="use" class="glass" data-icon="hand" aria-label="Взаимодействовать" hidden></button>
+<section id="measurement" class="glass" hidden>
+  <strong id="length">Укажите первую точку</strong>
+  <small>Размеры модели приблизительные</small>
+  <button id="clear" aria-label="Сбросить замер" data-icon="reset"></button>
+</section>
+<dialog id="modal" aria-labelledby="title">
+  <button id="close" aria-label="Закрыть" data-icon="x"></button>
+  <h2 id="title"></h2>
+  <div id="content"></div>
+</dialog>
+<div id="boot"><div class="intro">Непростокофе</div><div id="stage">Загружаю кофейню…</div><progress id="prog" max="1" value="0"></progress></div>
+<script type="module" src="tour.js?v=1"></script>
+</body>
+</html>
