@@ -2,7 +2,7 @@
 // The page keeps one sum per zone and only adds or removes the layer that changed,
 // so a frame costs one light lookup and one reflection.
 import * as T from 'three';
-const V='6',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
+const V='7',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
 const UP=2.64,EYE=1.56;   // height of the upper floor, height of the eyes
 // where a person appears: x, y, direction from north clockwise, tilt, floor
 const ROOMS={A:['Зал',-.45,-1.0,-2.08,-.05,0],B:['За стойкой',-3.45,-5.15,-.18,-.06,0],C:['Второй этаж',-1.2,-4.05,-.98,-.07,1],D:['Туалет',-3.72,-.95,-1.05,-.12,0]};
@@ -277,11 +277,11 @@ function build([street,dusk]){
  }
  zones.E.env=zones.A.env;zones.E.eye=zones.A.eye;   // the leaf reflects the hall
  for(const z of Object.values(zones))for(const h of z.parts){
-  const k=h.finish,[hex,map,ru,rv,rough,metal,sheen,f0,gain]=cfg.finishes[k],D={},clear=cfg.clear.includes(k),decal=cfg.decal.includes(k),room=BOX[z.key]||LOW;
+  const k=h.finish,[hex,map,ru,rv,rough,metal,sheen,f0,gain]=cfg.finishes[k],D={},clear=cfg.clear.includes(k),decal=cfg.decal.includes(k),from=z.key==='B'&&k==='wall'?zones.A:z,room=BOX[from.key]||LOW;   // the left wall runs through hall and bar: one room lights its relief, or a seam shows
   if(map)D.MAPPED=1;if(sheen)D.SHEEN=1;if(cfg.matte.includes(k)||decal||sheen>.3)D.MATTE=1;if(decal)D.DECAL=1;if(map&&cfg.relief[map]&&!decal)D.RELIEF=1;if(z.key==='E')D.DOOR=1;if(cfg.mirror.includes(k))D.FLOOR=1;if(clear)D.GLASS=1;if(k==='pane')D.PANE=1;if(k==='mirror')D.LOOKING=1;if(h.circuit>=0){D.CIRCUIT=1;D.LAMPS=lamps.length;}
   const see=k==='pane'?looking.pane:z.key==='D'?looking.wc:looking.round;
   const m=new T.ShaderMaterial({defines:D,vertexShader:VERTEX,fragmentShader:SURFACE,side:cfg.two.includes(k)||clear?T.DoubleSide:T.FrontSide,
-   uniforms:{...Object.fromEntries(['film','shine','exposure','ms','mo','spin','door','screen','glide','gk','plane','cutY','sw','lt','day'].map(n=>[n,shared[n]])),wb:{value:WB[z.key]||WB.A},dollEx:z.dollEx,silver:{value:(k==='pane'?paneRT:silverRT).texture},part:k==='pane'?paneRT.part:silverRT.part,flat_:see,lm:{value:z.rt.texture},amb:z.amb,fill:z.fill,env:z.env,lo:{value:room[0]},hi:{value:room[1]},eye:z.eye,bump:{value:D.RELIEF?maps[map+'_n']:null},relief:{value:map?cfg.relief[map]||1:1},map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
+   uniforms:{...Object.fromEntries(['film','shine','exposure','ms','mo','spin','door','screen','glide','gk','plane','cutY','sw','lt','day'].map(n=>[n,shared[n]])),wb:{value:WB[from.key]||WB.A},dollEx:z.dollEx,silver:{value:(k==='pane'?paneRT:silverRT).texture},part:k==='pane'?paneRT.part:silverRT.part,flat_:see,lm:{value:z.rt.texture},amb:from.amb,fill:from.fill,env:from.env,lo:{value:room[0]},hi:{value:room[1]},eye:from.eye,bump:{value:D.RELIEF?maps[map+'_n']:null},relief:{value:map?cfg.relief[map]||1:1},map:{value:map?maps[map]:null},tint:{value:new T.Color('#'+hex).multiplyScalar(gain)},tile:{value:new T.Vector2(ru,rv)},finish:{value:new T.Vector4(rough,metal,sheen,f0)}}});
   if(clear)Object.assign(m,{transparent:true,depthWrite:false,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcColorFactor,blendEquation:T.AddEquation});
   if(decal)Object.assign(m,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   const o=new T.Mesh(h.g,m);o.name=z.key+'_'+k;o.matrixAutoUpdate=false;o.frustumCulled=z.key!=='E';if(clear)o.renderOrder=5;else{o.renderOrder=decal?2:0;o.layers.enable(5);if(SHELL.test(k))o.layers.enable(6);if(!D.FLOOR&&!TINY.test(k))o.layers.enable(7);}z.meshes.push(o);scene.add(o);
