@@ -2,7 +2,7 @@
 // The page keeps one sum per zone and only adds or removes the layer that changed,
 // so a frame costs one light lookup and one reflection.
 import * as T from 'three';
-const V='4',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
+const V='5',$=s=>document.querySelector(s),canvas=$('#scene'),small=matchMedia('(pointer:coarse)').matches||innerWidth<760,CUBE=small?128:512;
 const UP=2.64,EYE=1.56;   // height of the upper floor, height of the eyes
 // where a person appears: x, y, direction from north clockwise, tilt, floor
 const ROOMS={A:['Зал',-.45,-1.0,-2.08,-.05,0],B:['За стойкой',-3.45,-5.15,-.18,-.06,0],C:['Второй этаж',-1.2,-4.05,-.98,-.07,1],D:['Туалет',-3.72,-.95,-1.05,-.12,0]};
@@ -106,7 +106,7 @@ const SURFACE=`varying vec3 P,N;varying vec2 U,L;
    #elif defined(GLASS)
     #ifdef PANE
      if(film<.5)s=flat_>.5?mirrored(q0):vec3(0.);
-     {float m=max(s.r,max(s.g,s.b))*ex;c=s*(F+.012)*mix(mix(.10,.55,smoothstep(1.,3.,m)),.42,day);}   // at night only the lamps stay clear in the panes, the room itself is a faint shadow over the street
+     {float m=max(s.r,max(s.g,s.b))*ex;c=s*(F+.012)*mix(mix(.10,.55,smoothstep(1.,3.,m)),.12,day);}   // at night only the lamps stay clear in the panes, the room itself is a faint shadow over the street
     #else
      c=s*(F+.01)*.34;
     #endif
